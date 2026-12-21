@@ -1,0 +1,175 @@
+package ax.ax.river.hydrology;
+
+import ax.ax.river.core.Cancel;
+import ax.ax.river.core.Mth2;
+import ax.ax.river.core.RiverParams;
+import ax.ax.river.geometry.Line;
+import ax.ax.river.terrain.CoarseDem;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.PriorityQueue;
+
+/**
+ * Turns the user's control points into a terrain-aware guide path. Between control points an A* search
+ * on the coarse DEM prefers low ground, penalises slope and especially climbing, and is confined to a
+ * band around the user's drawn path (the band grows with Elevation Sensitivity). A single control point
+ * is routed downhill along the steepest drainage path instead.
+ */
+public final class PathPlanner {
+	private PathPlanner() {}
+
+	/** Band half-width in blocks that the planner may deviate from the drawn path. */
+	public static double bandRadius(RiverParams p) {
+		return 10 + 70 * p.elevationSensitivity + 2 * p.avgWidth;
+	}
+
+	public static Line plan(double[] cx, double[] cz, RiverParams p, CoarseDem dem, FlowAnalysis flow, Cancel cancel) {
+		double ds = Math.max(dem.cell, Math.min(10, p.avgWidth * 0.45));
+		if (cx.length == 1) return downhill(cx[0], cz[0], p, dem, flow, ds);
+
+		Line guide = Line.catmullRom(cx, cz, Math.max(1, dem.cell));
+		if (p.elevationSensitivity < 0.03) return guide.resample(ds);
+
+		double band = bandRadius(p);
+		ArrayList<double[]> out = new ArrayList<>();
+		for (int s = 0; s < cx.length - 1; s++) {
+			cancel.check();
+			Line seg = Line.catmullRom(new double[] { cx[s], cx[s + 1] }, new double[] { cz[s], cz[s + 1] }, Math.max(1, dem.cell));
+			List<double[]> path = astar(seg, band, p, dem, cancel);
+			if (path == null) path = toList(seg);
+			if (s > 0 && !path.isEmpty()) path.remove(0);
+			out.addAll(path);
+		}
+		double[] px = new double[out.size()], pz = new double[out.size()];
+		for (int i = 0; i < px.length; i++) { px[i] = out.get(i)[0]; pz[i] = out.get(i)[1]; }
+		// exact control points
+		px[0] = cx[0]; pz[0] = cz[0]; px[px.length - 1] = cx[cx.length - 1]; pz[pz.length - 1] = cz[cz.length - 1];
+		Line l = new Line(px, pz).smooth(6, 0.5).resample(ds).smooth(4, 0.5);
+		// keep the interior control points exactly on the line
+		return pinControls(l, cx, cz);
+	}
+
+	/** Moves the sample nearest to every control point onto it, then relaxes the neighbourhood. */
+	public static Line pinControls(Line l, double[] cx, double[] cz) {
+		double[] x = l.x.clone(), z = l.z.clone();
+		for (int c = 0; c < cx.length; c++) {
+			int best = 0;
+			double bd = Double.MAX_VALUE;
+			for (int i = 0; i < l.n; i++) {
+				double d = Math.hypot(l.x[i] - cx[c], l.z[i] - cz[c]);
+				if (d < bd) { bd = d; best = i; }
+			}
+			x[best] = cx[c]; z[best] = cz[c];
+		}
+		return new Line(x, z);
+	}
+
+	private static List<double[]> toList(Line l) {
+		ArrayList<double[]> r = new ArrayList<>();
+		for (int i = 0; i < l.n; i++) r.add(new double[] { l.x[i], l.z[i] });
+		return r;
+	}
+
+	private static List<double[]> astar(Line guide, double band, RiverParams p, CoarseDem dem, Cancel cancel) {
+		int nx = dem.nx, nz = dem.nz;
+		float[] dev = new float[nx * nz];
+		java.util.Arrays.fill(dev, Float.MAX_VALUE);
+		int r = (int) Math.ceil(band / dem.cell) + 1;
+		for (int g = 0; g < guide.n; g++) {
+			int ci = dem.cellI(guide.x[g]), cj = dem.cellJ(guide.z[g]);
+			for (int dj = -r; dj <= r; dj++) {
+				for (int di = -r; di <= r; di++) {
+					int i = ci + di, j = cj + dj;
+					if (!dem.inside(i, j)) continue;
+					double d = Math.hypot(dem.sampleX(i) - guide.x[g], dem.sampleZ(j) - guide.z[g]);
+					int k = dem.idx(i, j);
+					if (d < dev[k]) dev[k] = (float) d;
+				}
+			}
+		}
+		int sI = Math.max(0, Math.min(nx - 1, dem.cellI(guide.x[0])));
+		int sJ = Math.max(0, Math.min(nz - 1, dem.cellJ(guide.z[0])));
+		int eI = Math.max(0, Math.min(nx - 1, dem.cellI(guide.x[guide.n - 1])));
+		int eJ = Math.max(0, Math.min(nz - 1, dem.cellJ(guide.z[guide.n - 1])));
+		int start = dem.idx(sI, sJ), goal = dem.idx(eI, eJ);
+
+		float[] g = new float[nx * nz];
+		int[] from = new int[nx * nz];
+		boolean[] closed = new boolean[nx * nz];
+		java.util.Arrays.fill(g, Float.MAX_VALUE);
+		java.util.Arrays.fill(from, -1);
+		PriorityQueue<long[]> pq = new PriorityQueue<>((a, b) -> a[0] != b[0] ? Long.compare(a[0], b[0]) : Long.compare(a[1], b[1]));
+		g[start] = 0;
+		pq.add(new long[] { 0, start });
+		double sens = p.elevationSensitivity;
+		int expanded = 0;
+		while (!pq.isEmpty()) {
+			long[] top = pq.poll();
+			int k = (int) top[1];
+			if (closed[k]) continue;
+			closed[k] = true;
+			if (k == goal) break;
+			if ((++expanded & 1023) == 0) cancel.check();
+			int i = k % nx, j = k / nx;
+			for (int d = 0; d < 8; d++) {
+				int a = i + FlowAnalysis.di(d), b = j + FlowAnalysis.dj(d);
+				if (!dem.inside(a, b)) continue;
+				int m = dem.idx(a, b);
+				if (closed[m] || dev[m] > band) continue;
+				double dist = dem.cell * ((FlowAnalysis.di(d) != 0 && FlowAnalysis.dj(d) != 0) ? 1.4142 : 1.0);
+				double hk = dem.valid[k] ? dem.h[k] : dem.h[m], hm = dem.valid[m] ? dem.h[m] : hk;
+				double slope = (hm - hk) / dist;       // positive = climbing
+				double c = dist * (1 + 7 * sens * Math.abs(slope) + 30 * sens * Math.max(0, slope));
+				double dv = dev[m] / band;
+				c *= 1 + 2.5 * dv * dv;
+				if (!dem.valid[m]) c *= 20;
+				float ng = g[k] + (float) c;
+				if (ng < g[m]) {
+					g[m] = ng;
+					from[m] = k;
+					double heur = Math.hypot(a - eI, b - eJ) * dem.cell;
+					pq.add(new long[] { (long) ((ng + heur) * 1024), m });
+				}
+			}
+		}
+		if (from[goal] < 0 && goal != start) return null;
+		ArrayList<double[]> rev = new ArrayList<>();
+		for (int k = goal; k != -1; k = from[k]) rev.add(new double[] { dem.sampleX(k % nx), dem.sampleZ(k / nx) });
+		java.util.Collections.reverse(rev);
+		rev.set(0, new double[] { guide.x[0], guide.z[0] });
+		rev.set(rev.size() - 1, new double[] { guide.x[guide.n - 1], guide.z[guide.n - 1] });
+		return rev;
+	}
+
+	/** Single control point: follow the steepest drainage path downhill for roughly riverLength blocks. */
+	private static Line downhill(double x, double z, RiverParams p, CoarseDem dem, FlowAnalysis flow, double ds) {
+		int i = Math.max(0, Math.min(dem.nx - 1, dem.cellI(x)));
+		int j = Math.max(0, Math.min(dem.nz - 1, dem.cellJ(z)));
+		int k = dem.idx(i, j);
+		ArrayList<double[]> pts = new ArrayList<>();
+		pts.add(new double[] { x, z });
+		double len = 0;
+		double[] last = pts.get(0);
+		int guard = dem.nx * dem.nz;
+		while (flow.dir[k] >= 0 && len < p.riverLength && guard-- > 0) {
+			k = flow.dir[k];
+			double px = dem.sampleX(k % dem.nx), pz = dem.sampleZ(k / dem.nx);
+			len += Math.hypot(px - last[0], pz - last[1]);
+			last = new double[] { px, pz };
+			pts.add(last);
+		}
+		if (pts.size() < 3) {
+			// nothing to flow into (flat or edge): head in +x so the user still gets something
+			pts.add(new double[] { x + p.riverLength * 0.5, z });
+		}
+		double[] px = new double[pts.size()], pz = new double[pts.size()];
+		for (int q = 0; q < px.length; q++) { px[q] = pts.get(q)[0]; pz[q] = pts.get(q)[1]; }
+		return new Line(px, pz).smooth(8, 0.5).resample(ds).smooth(3, 0.5);
+	}
+
+	/** Clamps helper used by callers that need a sane scan region. */
+	public static double clamp(double v, double a, double b) {
+		return Mth2.clamp(v, a, b);
+	}
+}
