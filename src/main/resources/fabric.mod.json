@@ -1,0 +1,32 @@
+{
+	"schemaVersion": 1,
+	"id": "ax-river",
+	"version": "${version}",
+	"name": "Ax River",
+	"description": "Procedural, hydrology-driven River Generator tool for Axiom: realistic meanders, tributaries, floodplains, erosion, sandbars, islands and oxbows, with a live preview and undo/redo.",
+	"authors": [
+		"Ax River contributors"
+	],
+	"contact": {
+		"homepage": "https://fabricmc.net/",
+		"sources": "https://github.com/Moulberry/AxiomClientAPI"
+	},
+	"license": "CC0-1.0",
+	"icon": "assets/ax-river/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"main": [
+			"ax.ax.AxRiver"
+		],
+		"client": [
+			"ax.ax.client.AxRiverClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.2",
+		"java": ">=25",
+		"fabric-api": "*",
+		"axiom": "*"
+	}
+}
