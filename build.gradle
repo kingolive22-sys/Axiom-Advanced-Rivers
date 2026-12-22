@@ -5,11 +5,12 @@ plugins {
 
 repositories {
 	// Axiom's public client API and the ImGui binding it exposes are published through JitPack.
+	// ImGui lives under the group com.github.moulberry.imgui-java, so match the whole prefix.
 	maven {
 		name = 'JitPack'
 		url = 'https://jitpack.io'
 		content {
-			includeGroup 'com.github.moulberry'
+			includeGroupByRegex 'com\\.github\\.moulberry.*'
 		}
 	}
 }
@@ -35,11 +36,11 @@ dependencies {
 
 	// Axiom's client API (MIT). Axiom itself provides these classes (and Dear ImGui, package
 	// imgui.moulberry92) at runtime, so they are compile-only and NOT bundled into this mod's jar.
-	// The ImGui native libraries are excluded: they are not resolvable here and only matter at runtime.
+	// The ImGui native libraries are excluded: they only matter at runtime, where Axiom supplies them.
 	clientCompileOnly("com.github.moulberry:AxiomClientAPI:${project.axiom_api_version}") {
-		exclude group: 'com.github.moulberry', module: 'imgui-java-natives-linux'
-		exclude group: 'com.github.moulberry', module: 'imgui-java-natives-windows'
-		exclude group: 'com.github.moulberry', module: 'imgui-java-natives-macos'
+		exclude group: 'com.github.moulberry.imgui-java', module: 'imgui-java-natives-linux'
+		exclude group: 'com.github.moulberry.imgui-java', module: 'imgui-java-natives-windows'
+		exclude group: 'com.github.moulberry.imgui-java', module: 'imgui-java-natives-macos'
 	}
 }
 
