@@ -5,6 +5,7 @@ import ax.ax.river.core.Noise;
 import ax.ax.river.core.Rng;
 import ax.ax.river.core.RiverParams;
 import ax.ax.river.erosion.Carver;
+import ax.ax.river.erosion.Decorator;
 import ax.ax.river.erosion.DeltaSmoother;
 import ax.ax.river.erosion.Finisher;
 import ax.ax.river.erosion.Grid;
@@ -48,9 +49,15 @@ public final class RiverGenerator {
 			minX = Math.min(minX, cx[i]); maxX = Math.max(maxX, cx[i]);
 			minZ = Math.min(minZ, cz[i]); maxZ = Math.max(maxZ, cz[i]);
 		}
-		if (cx.length == 1) {
+		if (cx.length == 1 && !p.followToWater) {
 			double r = p.riverLength * 0.8;
 			minX -= r; maxX += r; minZ -= r; maxZ += r;
+		}
+		if (p.followToWater) {
+			int l = cx.length - 1;
+			double r = p.searchDistance;
+			minX = Math.min(minX, cx[l] - r); maxX = Math.max(maxX, cx[l] + r);
+			minZ = Math.min(minZ, cz[l] - r); maxZ = Math.max(maxZ, cz[l] + r);
 		}
 		double W = p.avgWidth;
 		double meander = p.meandering * W * (1.5 + 2.6 * p.curvature) * 2.4;
@@ -68,14 +75,16 @@ public final class RiverGenerator {
 	/** Stage 2: plan the whole network from the coarse DEM. Pure computation, safe on a worker thread. */
 	public static RiverModel buildModel(double[] cx, double[] cz, RiverParams p, CoarseDem dem, Cancel cancel) {
 		List<String> warnings = new ArrayList<>();
-		FlowAnalysis flow = new FlowAnalysis(dem);
+		FlowAnalysis flow = new FlowAnalysis(dem, p.followToWater);
 		cancel.check();
-		Line guide = PathPlanner.plan(cx, cz, p, dem, flow, cancel);
+		Line guide = PathPlanner.plan(cx, cz, p, dem, flow, warnings, cancel);
 		cancel.check();
 		double[] ccx = cx, ccz = cz;
-		if (cx.length == 1) { // the single control point is only the source
-			ccx = new double[] { guide.x[0] };
-			ccz = new double[] { guide.z[0] };
+		if (cx.length == 1 || p.followToWater) { // the planner chose the end: hold on to it as well
+			ccx = java.util.Arrays.copyOf(cx, cx.length + 1);
+			ccz = java.util.Arrays.copyOf(cz, cz.length + 1);
+			ccx[cx.length] = guide.x[guide.n - 1];
+			ccz[cz.length] = guide.z[guide.n - 1];
 		}
 		MeanderSim.Result sim = MeanderSim.run(guide, ccx, ccz, p, dem, cancel);
 		cancel.check();
@@ -86,8 +95,9 @@ public final class RiverGenerator {
 		all.add(main);
 		all.addAll(TributaryBuilder.build(main, p, dem, flow, noise, cancel));
 		cancel.check();
+		all.addAll(SplitBuilder.build(main, p, dem, noise));
+		sim.oxbows.addAll(SplitBuilder.abandonedLoops(main, all.subList(1, all.size()), p, dem));
 		all.addAll(SplitBuilder.oxbows(main, sim.oxbows, p));
-		all.addAll(SplitBuilder.build(main, p, noise));
 		if (main.line.n < 3) warnings.add("The river is too short; place the control points farther apart.");
 		return new RiverModel(all, SegmentIndex.build(all, p), p, warnings);
 	}
@@ -111,6 +121,7 @@ public final class RiverGenerator {
 		cancel.check();
 		Finisher.seal(g, store);
 		collect(g, store, res);
+		if (p.decoration > 0.01) Decorator.run(g, store, p, res.decor);
 		for (Reach r : model.reaches) {
 			res.reachCount++;
 			switch (r.kind) {
@@ -140,13 +151,16 @@ public final class RiverGenerator {
 				wOut = (ow != ColumnStore.INVALID && ow > g1) ? ow : ColumnStore.INVALID;
 			}
 			byte mat = g.mat[t][k];
-			// leave trees and plants alone where the ground would only move by one block and no water is involved
+			int pour = wet ? Finisher.pouringInto(g, x, z) : Grid.NO_W;
+			if (pour != Grid.NO_W) res.waterfallHeight = Math.max(res.waterfallHeight, pour - wOut);
+			// leave trees and plants alone where the ground would only move by one block, unless that block holds water back
 			boolean special = (f & (Grid.WET | Grid.BAR | Grid.BANK | Grid.SILL | Grid.SEAL | Grid.LAKE)) != 0;
-			if (!special && Math.abs(g1 - g0) <= 1 && top0 > g0) return;
+			if (!special && Math.abs(g1 - g0) <= 1 && top0 > g0 && !Finisher.holdsWater(g, x, z, g0)) return;
 			boolean surfaceChange = mat != Mat.KEEP && (f & (Grid.WET | Grid.BAR | Grid.BANK | Grid.SILL | Grid.SEAL)) != 0;
 			boolean waterChange = wet ? wOut != ow : (ow != ColumnStore.INVALID && wOut != ow);
 			if (g1 != g0 || waterChange || surfaceChange) {
-				res.add(x, z, g0, g1, wOut, top0, mat, (byte) (f & 0x7F));
+				res.add(x, z, g0, g1, wOut, top0, mat, (byte) (f & 0x7F), pour == Grid.NO_W ? ColumnStore.INVALID : pour);
+				g.flag[t][k] = f | Grid.EDITED;
 			}
 		});
 	}

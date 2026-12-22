@@ -17,6 +17,21 @@ public final class Finisher {
 
 	private static final int[] DX = { 1, -1, 0, 0 }, DZ = { 0, 0, 1, -1 };
 
+	/** True if water beside this dry cell stands higher than {@code ground}. */
+	public static boolean holdsWater(Grid g, int x, int z, int ground) {
+		for (int d = 0; d < 4; d++) if (g.wet(x + DX[d], z + DZ[d]) && g.w(x + DX[d], z + DZ[d]) > ground) return true;
+		return false;
+	}
+
+	/** Level of the highest water pouring into this wet cell from beside it, or NO_W. */
+	public static short pouringInto(Grid g, int x, int z) {
+		short best = Grid.NO_W, own = g.w(x, z);
+		for (int d = 0; d < 4; d++) {
+			if (g.wet(x + DX[d], z + DZ[d]) && g.w(x + DX[d], z + DZ[d]) > Math.max(own, best)) best = g.w(x + DX[d], z + DZ[d]);
+		}
+		return best;
+	}
+
 	private static int sourcesAt(Grid g, int x, int z, int level) {
 		int c = 0;
 		for (int d = 0; d < 4; d++) {
@@ -37,7 +52,7 @@ public final class Finisher {
 			short w = g.w(c[0], c[1]);
 			for (int d = 0; d < 4; d++) {
 				int x = c[0] + DX[d], z = c[1] + DZ[d];
-				if (!g.editable(x, z) || g.wet(x, z)) continue;
+				if (!g.editable(x, z) || g.wet(x, z) || g.fall(x, z) <= 0) continue; // stay inside the edit reach
 				if (store.water(x, z) != ColumnStore.INVALID) continue; // already water: never repaint existing lakes or seabed
 				if (g.h(x, z) < w - 0.5f) {
 					g.setFlag(x, z, (g.flag(x, z) | Grid.WET | Grid.LAKE) & ~(Grid.BANK | Grid.VALLEY | Grid.BAR));
@@ -59,7 +74,7 @@ public final class Finisher {
 	 *  - our water next to an existing lake      -> adopt the lake's level so the two bodies join
 	 */
 	public static void seal(Grid g, ColumnStore store) {
-		for (int iter = 0; iter < 64; iter++) {
+		for (int iter = 0; iter < 400; iter++) {
 			ArrayList<int[]> wet = new ArrayList<>();
 			forEach(g, (x, z, t, k) -> {
 				if ((g.flag[t][k] & Grid.WET) != 0) wet.add(new int[] { x, z });
@@ -74,6 +89,10 @@ public final class Finisher {
 					if (g.wet(nx, nz)) {
 						// Drops stay open so water spills over them. But a lower cell touching two sources one block
 						// higher turns into a source in game (and overflows), so raise it now; its banks get sealed too.
+						if (g.w(nx, nz) <= w - 2 && g.h(x, z) < w - 1) {
+							g.setH(x, z, w - 1f); // rock lip: one block of water pours over a taller drop
+							changes++;
+						}
 						if (g.w(nx, nz) == w - 1 && sourcesAt(g, nx, nz, w) >= 2) {
 							// Water tied to an existing lake or ocean cannot rise, so the upper cell steps down instead.
 							// Tied cells only ever go down and the rest only up, so this cannot cycle.

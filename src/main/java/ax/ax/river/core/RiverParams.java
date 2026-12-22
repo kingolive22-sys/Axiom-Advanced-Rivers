@@ -22,6 +22,14 @@ public final class RiverParams {
 	public float curvature = 0.6f;       // 0..1
 	public float complexity = 0.6f;      // 0..1  (simulation iterations / detail)
 
+	// --- features ---
+	public boolean followToWater = false; // the river continues downhill from the last point until it reaches water
+	public float searchDistance = 600;    // how far away followToWater looks for water
+	public boolean waterfalls = true;     // gather steep descents into real falls
+	public float fallHeight = 5;          // smallest descent that becomes a waterfall
+	public float decoration = 0.5f;       // 0..1 reeds, plants, mossy rocks and fallen logs along the banks
+	public float oxbowLakes = 0.3f;       // 0..1 abandoned meander loops beside the river
+
 	// --- terrain ---
 	public float erosionStrength = 0.45f; // 0..1
 	public float bankSlope = 0.6f;        // rise / run of the banks
@@ -57,6 +65,8 @@ public final class RiverParams {
 		p.preset = preset; p.bedStyle = bedStyle;
 		p.riverLength = riverLength; p.avgWidth = avgWidth; p.minWidth = minWidth; p.maxWidth = maxWidth;
 		p.maxDepth = maxDepth; p.meandering = meandering; p.curvature = curvature; p.complexity = complexity;
+		p.followToWater = followToWater; p.searchDistance = searchDistance; p.waterfalls = waterfalls; p.fallHeight = fallHeight;
+		p.decoration = decoration; p.oxbowLakes = oxbowLakes;
 		p.reach = reach; p.erosionStrength = erosionStrength; p.bankSlope = bankSlope; p.floodplainWidth = floodplainWidth;
 		p.valleyDepth = valleyDepth; p.terrainInfluence = terrainInfluence; p.elevationSensitivity = elevationSensitivity;
 		p.fixedWaterLevel = fixedWaterLevel; p.waterLevel = waterLevel; p.waterOffset = waterOffset;
@@ -81,6 +91,7 @@ public final class RiverParams {
 	/** Stable hash of everything that influences the generated result. */
 	public long fingerprint() {
 		return Arrays.hashCode(new Object[] {
+			followToWater, searchDistance, waterfalls, fallHeight, decoration, oxbowLakes,
 			reach, preset, bedStyle, riverLength, avgWidth, minWidth, maxWidth, maxDepth, meandering, curvature, complexity,
 			erosionStrength, bankSlope, floodplainWidth, valleyDepth, terrainInfluence, elevationSensitivity,
 			fixedWaterLevel, waterLevel, waterOffset, tributaryFrequency, drainageInfluence, downstreamWidening,
@@ -93,6 +104,7 @@ public final class RiverParams {
 		p.preset = preset;
 		switch (preset) {
 			case MOUNTAIN_STREAM -> {
+				p.oxbowLakes = 0;
 				p.bedStyle = BedStyle.ROCK;
 				p.avgWidth = 5; p.minWidth = 2; p.maxWidth = 9; p.maxDepth = 2.5f;
 				p.meandering = 0.55f; p.curvature = 0.65f; p.complexity = 0.7f;
@@ -102,6 +114,7 @@ public final class RiverParams {
 				p.wallRatio = 1.2f; p.barFrequency = 0.2f; p.riffle = 0.9f; p.riverLength = 350;
 			}
 			case ALPINE_RIVER -> {
+				p.oxbowLakes = 0.1f;
 				p.bedStyle = BedStyle.GRAVEL;
 				p.avgWidth = 10; p.minWidth = 4; p.maxWidth = 22; p.maxDepth = 3.5f;
 				p.meandering = 0.45f; p.curvature = 0.5f; p.complexity = 0.55f;
@@ -111,6 +124,7 @@ public final class RiverParams {
 				p.wallRatio = 1.6f; p.barFrequency = 0.8f; p.islandFrequency = 0.2f; p.riffle = 0.6f; p.riverLength = 600;
 			}
 			case FOREST_RIVER -> {
+				p.oxbowLakes = 0.3f;
 				p.bedStyle = BedStyle.SAND_GRAVEL;
 				p.avgWidth = 11; p.minWidth = 5; p.maxWidth = 24; p.maxDepth = 4;
 				p.meandering = 0.75f; p.curvature = 0.6f; p.complexity = 0.6f;
@@ -120,6 +134,7 @@ public final class RiverParams {
 				p.wallRatio = 2.2f; p.barFrequency = 0.4f; p.riffle = 0.25f; p.riverLength = 700;
 			}
 			case PLAINS_RIVER -> {
+				p.oxbowLakes = 0.6f;
 				p.bedStyle = BedStyle.MUD_SAND;
 				p.avgWidth = 18; p.minWidth = 8; p.maxWidth = 40; p.maxDepth = 4.5f;
 				p.meandering = 0.95f; p.curvature = 0.7f; p.complexity = 0.65f;
@@ -129,6 +144,7 @@ public final class RiverParams {
 				p.wallRatio = 3.5f; p.barFrequency = 0.55f; p.islandFrequency = 0.1f; p.riffle = 0.08f; p.riverLength = 1200;
 			}
 			case LARGE_MEANDERING -> {
+				p.oxbowLakes = 1.0f;
 				p.bedStyle = BedStyle.SAND;
 				p.avgWidth = 32; p.minWidth = 14; p.maxWidth = 64; p.maxDepth = 7;
 				p.meandering = 1.2f; p.curvature = 0.8f; p.complexity = 0.75f;
@@ -138,6 +154,7 @@ public final class RiverParams {
 				p.wallRatio = 4.0f; p.barFrequency = 1.0f; p.islandFrequency = 0.6f; p.riffle = 0.05f; p.riverLength = 2400;
 			}
 			case BRAIDED -> {
+				p.oxbowLakes = 0;
 				p.bedStyle = BedStyle.GRAVEL;
 				p.avgWidth = 40; p.minWidth = 18; p.maxWidth = 80; p.maxDepth = 2.5f;
 				p.meandering = 0.25f; p.curvature = 0.3f; p.complexity = 0.8f;
@@ -170,5 +187,6 @@ public final class RiverParams {
 		this.drainageInfluence = c.drainageInfluence; this.downstreamWidening = c.downstreamWidening;
 		this.branching = c.branching; this.wallRatio = c.wallRatio; this.barFrequency = c.barFrequency;
 		this.islandFrequency = c.islandFrequency; this.riffle = c.riffle;
+		this.oxbowLakes = c.oxbowLakes;
 	}
 }

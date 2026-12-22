@@ -39,8 +39,11 @@ public final class WaterProfile {
 						double d = Math.hypot(r.parent.line.x[i] - mx, r.parent.line.z[i] - mz);
 						if (d < bd) { bd = d; best = i; }
 					}
-					java.util.Arrays.fill(r.water, r.parent.water[best]);
-					java.util.Arrays.fill(r.waterF, r.parent.waterF[best]);
+					// level with the river, but never above the ground the old loop lies in
+					int level = r.parent.water[best];
+					for (int i = 0; i < r.line.n; i++) level = Math.min(level, groundAt(store, r.line.x[i], r.line.z[i], level));
+					java.util.Arrays.fill(r.water, level);
+					java.util.Arrays.fill(r.waterF, level);
 				}
 			}
 		}
@@ -66,7 +69,12 @@ public final class WaterProfile {
 			else last = (int) g[i];
 		}
 		double ds = r.length() / Math.max(1, n - 1);
-		double W = Math.max(2, p.avgWidth);
+		double W = p.avgWidth;
+		if (parent != null) { // small streams follow the ground more closely than the main river
+			W = 0;
+			for (double v : r.width) W += v / n;
+		}
+		W = Math.max(2, W);
 		int k = Math.max(1, (int) Math.round(Math.max(4 * W, 12) / Math.max(0.5, ds)));
 		double[] gs = new double[n];
 		for (int i = 0; i < n; i++) {
@@ -74,6 +82,12 @@ public final class WaterProfile {
 			int c = 0;
 			for (int j = Math.max(0, i - k); j <= Math.min(n - 1, i + k); j++) { sum += g[j]; c++; }
 			gs[i] = sum / c;
+			if (p.waterfalls) { // a median keeps cliff edges sharp where the mean would turn them into ramps
+				int k2 = Math.max(1, k / 2), a = Math.max(0, i - k2), b = Math.min(n - 1, i + k2);
+				double[] part = java.util.Arrays.copyOfRange(g, a, b + 1);
+				java.util.Arrays.sort(part);
+				gs[i] = part[part.length / 2];
+			}
 		}
 		int[] raw = new int[n];
 		int endLevel = Integer.MIN_VALUE;
@@ -98,10 +112,10 @@ public final class WaterProfile {
 			int mouth = parent.water[Math.min(r.parentIdx, parent.line.n - 1)];
 			for (int i = 0; i < n; i++) {
 				double dist = r.arc[n - 1] - r.arc[i];
-				int cap = mouth + (int) Math.ceil(dist * 0.15);
+				int cap = mouth + (int) Math.ceil(dist * 0.8);
 				w[i] = Math.min(w[i], cap);
 				w[i] = Math.max(w[i], mouth);
-				wf[i] = Math.max(Math.min(wf[i], mouth + dist * 0.15), mouth);
+				wf[i] = Math.max(Math.min(wf[i], mouth + dist * 0.8), mouth);
 			}
 			w[n - 1] = mouth;
 		}
@@ -113,6 +127,14 @@ public final class WaterProfile {
 			for (int i = 0; i < n; i++) { w[i] += off; wf[i] += p.waterOffset; }
 			for (int i = 1; i < n; i++) { w[i] = Math.min(w[i], w[i - 1]); wf[i] = Math.min(wf[i], wf[i - 1]); }
 		}
+		if (parent == null && !p.fixedWaterLevel) {
+			int deepest = 0;
+			for (int i = 1; i < n; i++) if (g[i] - w[i] > g[deepest] - w[deepest]) deepest = i;
+			int cut = (int) (g[deepest] - w[deepest]);
+			if (cut > 12) warnings.add("No way around: the river has to cut " + cut + " blocks deep near x " + (int) r.line.x[deepest]
+				+ ", z " + (int) r.line.z[deepest] + ". Move a point, or raise Elevation sensitivity.");
+		}
+		if (p.waterfalls && !p.fixedWaterLevel) gatherFalls(r, w, p, W, ds);
 		// smooth the continuous surface so floodplains slope gently, but never below the integer channel level
 		for (int pass = 0; pass < 4; pass++) {
 			double[] t = wf.clone();
@@ -125,6 +147,31 @@ public final class WaterProfile {
 		if (parent == null && gs[n - 1] > gs[0] + 4 && r.kind == Reach.Kind.MAIN && !p.fixedWaterLevel) {
 			warnings.add("The river ends higher than it starts (+" + (int) (gs[n - 1] - gs[0])
 				+ " blocks). It will cut a deep channel; consider reversing the direction.");
+		}
+	}
+
+	/**
+	 * Turns steep descents into level pools separated by single tall drops. The upper pool is held at the lip and
+	 * the whole descent of the next stretch is taken at once; the plunge pool below is scoured deeper.
+	 */
+	private static void gatherFalls(Reach r, int[] w, RiverParams p, double W, double ds) {
+		int n = w.length, stretch = Math.max(2, (int) Math.round(Math.max(10, 2 * W) / Math.max(0.5, ds)));
+		int min = Math.max(2, Math.round(p.fallHeight));
+		for (int i = 1; i < n; i++) {
+			if (w[i] >= w[i - 1]) continue;
+			if (w[i - 1] - w[Math.min(n - 1, i + stretch)] < min) continue;
+			// carry the upper pool on to the real edge instead of digging the fall back into the slope
+			int upper = w[i], lip = i;
+			while (lip < n - 1 && w[lip + 1] >= upper - 1) lip++;
+			for (int j = i; j <= lip; j++) w[j] = upper;
+			i = lip + 1;
+			int end = Math.min(n - 1, i + stretch), bottom = w[end];
+			if (i >= n - 1) break;
+			if (upper - bottom < min) { i--; continue; }
+			for (int j = i; j < end; j++) w[j] = bottom;
+			int pool = Math.max(1, (int) Math.round(1.2 * W / Math.max(0.5, ds)));
+			for (int j = i; j < Math.min(n, i + pool); j++) r.depthF[j] = Math.min(1.3, r.depthF[j] * 1.6);
+			i = end;
 		}
 	}
 }

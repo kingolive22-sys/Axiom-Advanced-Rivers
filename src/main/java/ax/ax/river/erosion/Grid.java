@@ -7,7 +7,7 @@ package ax.ax.river.erosion;
 public final class Grid {
 	public static final int TS = 32, SH = 5, MASK = 31;
 
-	public static final int WET = 1, BAR = 2, BANK = 4, VALLEY = 8, SILL = 16, SEAL = 32, LAKE = 64, NOEDIT = 128, FLOOD = 256;
+	public static final int WET = 1, BAR = 2, BANK = 4, VALLEY = 8, SILL = 16, SEAL = 32, LAKE = 64, NOEDIT = 128, FLOOD = 256, EDITED = 512;
 	public static final short NO_W = Short.MIN_VALUE;
 
 	public final int tx0, tz0, ntx, ntz;
@@ -78,6 +78,11 @@ public final class Grid {
 	public float orig(int x, int z) {
 		int t = tile(x, z);
 		return t < 0 || h[t] == null ? Float.NaN : orig[t][slot(x, z)];
+	}
+
+	public float fall(int x, int z) {
+		int t = tile(x, z);
+		return t < 0 || h[t] == null ? 0 : fall[t][slot(x, z)];
 	}
 
 	public int flag(int x, int z) {

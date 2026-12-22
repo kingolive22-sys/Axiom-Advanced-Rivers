@@ -21,6 +21,28 @@ public final class CoarseDem {
 		java.util.Arrays.fill(water, NO_WATER);
 	}
 
+	/** Copy in which every cell has the highest ground within {@code radius} blocks: what a channel that wide would hit. */
+	public CoarseDem widened(double radius) {
+		int r = (int) Math.round(radius / cell);
+		if (r < 1) return this;
+		CoarseDem rows = new CoarseDem(x0, z0, cell, nx, nz), out = new CoarseDem(x0, z0, cell, nx, nz);
+		for (int j = 0; j < nz; j++) for (int i = 0; i < nx; i++) rows.h[idx(i, j)] = highest(h, i, j, r, 0);
+		for (int j = 0; j < nz; j++) for (int i = 0; i < nx; i++) out.h[idx(i, j)] = highest(rows.h, i, j, 0, r);
+		System.arraycopy(valid, 0, out.valid, 0, valid.length);
+		System.arraycopy(water, 0, out.water, 0, water.length);
+		return out;
+	}
+
+	private float highest(float[] src, int i, int j, int ri, int rj) {
+		float best = src[idx(i, j)];
+		for (int b = Math.max(0, j - rj); b <= Math.min(nz - 1, j + rj); b++) {
+			for (int a = Math.max(0, i - ri); a <= Math.min(nx - 1, i + ri); a++) {
+				if (valid[idx(a, b)]) best = Math.max(best, src[idx(a, b)]);
+			}
+		}
+		return best;
+	}
+
 	public int sampleX(int i) { return x0 + i * cell + cell / 2; }
 	public int sampleZ(int j) { return z0 + j * cell + cell / 2; }
 	public int idx(int i, int j) { return j * nx + i; }

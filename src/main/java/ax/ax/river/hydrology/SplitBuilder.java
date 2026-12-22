@@ -6,6 +6,7 @@ import ax.ax.river.core.Rng;
 import ax.ax.river.core.RiverParams;
 import ax.ax.river.geometry.Line;
 import ax.ax.river.geometry.Reach;
+import ax.ax.river.terrain.CoarseDem;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,10 +24,10 @@ public final class SplitBuilder {
 		return p.branching >= 0.75f;
 	}
 
-	public static List<Reach> build(Reach main, RiverParams p, Noise noise) {
+	public static List<Reach> build(Reach main, RiverParams p, CoarseDem dem, Noise noise) {
 		ArrayList<Reach> out = new ArrayList<>();
 		if (isBraided(p)) braided(main, p, noise, out);
-		else if (p.branching > 0.12f) islands(main, p, noise, out);
+		else if (p.branching > 0.12f) islands(main, p, dem, noise, out);
 		return out;
 	}
 
@@ -69,7 +70,21 @@ public final class SplitBuilder {
 		for (int i = 0; i < n; i++) main.width[i] = 0; // the belt is carried entirely by the threads
 	}
 
-	private static void islands(Reach main, RiverParams p, Noise noise, List<Reach> out) {
+	/** Both arms of an island need room: no hillside within reach of either side. */
+	private static boolean openGround(Reach main, double centre, double half, CoarseDem dem) {
+		for (int i = 0; i < main.line.n; i++) {
+			if (Math.abs(main.arc[i] - centre) > half) continue;
+			double base = dem.ground(main.line.x[i], main.line.z[i]), off = 1.6 * main.width[i];
+			for (int side = -1; side <= 1; side += 2) {
+				for (double f = 0.5; f <= 1; f += 0.5) {
+					if (dem.ground(main.line.x[i] + main.line.nx(i) * off * f * side, main.line.z[i] + main.line.nz(i) * off * f * side) > base + 7) return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	private static void islands(Reach main, RiverParams p, CoarseDem dem, Noise noise, List<Reach> out) {
 		int n = main.line.n;
 		double L = main.length(), W = p.avgWidth;
 		int count = (int) Math.min(8, Math.round(p.branching * L / (30 * W)));
@@ -81,7 +96,7 @@ public final class SplitBuilder {
 			double c = rng.range(hl + 4 * W, Math.max(hl + 4 * W + 1, L - hl - 4 * W));
 			boolean clash = false;
 			for (double[] w : windows) if (Math.abs(w[0] - c) < w[1] + hl + 3 * W) clash = true;
-			if (!clash && c + hl < L) windows.add(new double[] { c, hl });
+			if (!clash && c + hl < L && openGround(main, c, hl, dem)) windows.add(new double[] { c, hl });
 		}
 		if (windows.isEmpty()) return;
 		double[] bump = new double[n];
@@ -109,6 +124,53 @@ public final class SplitBuilder {
 		out.add(thread(main, offB, wB, 0.9));
 	}
 
+	/**
+	 * Oxbow lakes left behind by earlier courses of the river: horseshoe loops on level ground beside the channel,
+	 * their two ends pointing at the bank they were cut off from.
+	 */
+	public static List<Line> abandonedLoops(Reach main, List<Reach> others, RiverParams p, CoarseDem dem) {
+		ArrayList<Line> out = new ArrayList<>();
+		double W = p.avgWidth, L = main.length();
+		if (p.oxbowLakes < 0.02 || L < 15 * W) return out;
+		int want = (int) Math.max(1, Math.round(p.oxbowLakes * L / (28 * W)));
+		Rng rng = new Rng(Rng.sub(p.seed, 29));
+		ArrayList<double[]> centres = new ArrayList<>();
+		for (int tries = 0; tries < want * 60 && out.size() < want; tries++) {
+			int i = (int) rng.range(main.line.n * 0.08, main.line.n * 0.92);
+			double side = rng.nextDouble() < 0.5 ? -1 : 1, size = rng.range(1.5, 2.3) * W, lean = rng.range(-0.35, 0.35);
+			double stretch = rng.range(0.75, 1.05), squash = rng.range(-0.12, 0.12);
+			double tx = main.line.tx(i), tz = main.line.tz(i), nx = main.line.nx(i) * side, nz = main.line.nz(i) * side;
+			double off = main.width[i] * 0.5 + 0.9 * W + 0.85 * size;
+			double cx = main.line.x[i] + nx * off, cz = main.line.z[i] + nz * off;
+			boolean ok = true;
+			for (double[] c : centres) if (Math.hypot(c[0] - cx, c[1] - cz) < 7 * W) ok = false;
+			int m = 40;
+			double[] x = new double[m], z = new double[m];
+			double base = dem.ground(main.line.x[i], main.line.z[i]);
+			for (int q = 0; q < m && ok; q++) {
+				double a = Math.toRadians(-145 + 290.0 * q / (m - 1));
+				double out1 = size * Math.cos(a), along = size * stretch * (Math.sin(a) + squash * Math.sin(2 * a)) + lean * out1;
+				x[q] = cx + nx * out1 + tx * along;
+				z[q] = cz + nz * out1 + tz * along;
+				double h = dem.ground(x[q], z[q]);
+				if (h < base - 2.5 || h > base + 4 || !dem.isValidAt(x[q], z[q]) || dem.waterAt(x[q], z[q]) != CoarseDem.NO_WATER) ok = false;
+				if (ok && !clear(main, x[q], z[q], 0.75 * W)) ok = false;
+				for (Reach r : others) if (ok && !clear(r, x[q], z[q], 0.75 * W)) ok = false;
+			}
+			if (!ok) continue;
+			centres.add(new double[] { cx, cz });
+			out.add(new Line(x, z));
+		}
+		return out;
+	}
+
+	private static boolean clear(Reach r, double x, double z, double gap) {
+		for (int i = 0; i < r.line.n; i++) {
+			if (Math.hypot(r.line.x[i] - x, r.line.z[i] - z) < r.width[i] * 0.5 + gap) return false;
+		}
+		return true;
+	}
+
 	/** Abandoned meander loops become shallow, disconnected oxbow lakes. */
 	public static List<Reach> oxbows(Reach main, List<Line> loops, RiverParams p) {
 		ArrayList<Reach> out = new ArrayList<>();
@@ -120,7 +182,7 @@ public final class SplitBuilder {
 			r.flat = true;
 			for (int i = 0; i < l.n; i++) {
 				double u = l.n == 1 ? 0 : (double) i / (l.n - 1);
-				double w = p.avgWidth * 0.55 * Math.pow(Math.sin(Math.PI * u), 0.6);
+				double w = p.avgWidth * 0.6 * Math.pow(Math.sin(Math.PI * u), 0.6);
 				r.width[i] = w < 2.0 ? 0 : w;
 				r.depthF[i] = 0.35;
 			}

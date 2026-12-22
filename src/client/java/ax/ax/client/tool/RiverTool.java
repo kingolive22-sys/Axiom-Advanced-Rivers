@@ -87,7 +87,7 @@ public final class RiverTool implements CustomTool {
 		if (hit == null) return false;
 		BlockPos p = hit.getBlockPos();
 		points.add(new int[] { p.getX(), p.getY(), p.getZ() });
-		message = points.size() == 1 ? "Add more points to draw the path, or wait for a downhill river from this point."
+		message = params.followToWater ? "Finding the way down to water..." : points.size() == 1 ? "Add more points to draw the path, or wait for a downhill river from this point."
 			: "Adjust the settings, then press Enter to place the river.";
 		return true;
 	}
@@ -247,10 +247,46 @@ public final class RiverTool implements CustomTool {
 		return i1[0];
 	}
 
+	private static void tip(String text) {
+		if (ImGui.isItemHovered()) ImGui.setTooltip(text);
+	}
+
+	private void seedInput() {
+		if (ImGui.inputInt("Random seed", seedInput)) params.seed = seedInput.get();
+		tip("The same seed and settings always give the same river.");
+		if (ImGui.button("New seed")) {
+			params.seed = (int) (System.nanoTime() ^ (System.nanoTime() >>> 17));
+			seedInput.set((int) params.seed);
+		}
+		tip("Try a different river along the same points.");
+	}
+
+	/** Extras that work with every preset, so changing them does not switch the preset to Custom. */
+	private void displayFeatures() {
+		if (ImGui.checkbox("Follow terrain down to water", params.followToWater)) params.followToWater = !params.followToWater;
+		tip("Click once where the river should start. It runs downhill by itself until it reaches a lake, river or ocean.\nWith more points it goes through them first, then carries on from the last one.");
+		if (params.followToWater) {
+			params.searchDistance = si("Water search distance", (int) params.searchDistance, 100, 1500);
+			tip("How far away to look for water. Only loaded chunks can be searched.");
+		}
+		if (ImGui.checkbox("Waterfalls", params.waterfalls)) params.waterfalls = !params.waterfalls;
+		tip("Gathers steep descents into tall falls with a plunge pool. Off: many small steps.");
+		if (params.waterfalls) {
+			params.fallHeight = si("Smallest waterfall", Math.round(params.fallHeight), 2, 30);
+			tip("Descents of at least this many blocks become a waterfall.");
+		}
+		params.decoration = sf("Bank decoration", params.decoration, 0, 1);
+		tip("Reeds, grass, ferns, mossy rocks, fallen logs and water plants. 0 turns it off.");
+		params.reach = sf("Terrain edit reach", params.reach, 8, 200);
+		tip("Terrain further than this from the bank is never changed.");
+		seedInput();
+	}
+
 	@Override
 	public void displayImguiOptions() {
 		long before = params.fingerprint();
-		ImGui.text("Right click: add point   Enter: place   Delete: remove last point");
+		ImGui.text(params.followToWater ? "Right click where the river starts. Enter: place   Delete: remove last point"
+			: "Right click: add point   Enter: place   Delete: remove last point");
 		ImGui.separator();
 
 		boolean presetChanged = false;
@@ -270,14 +306,12 @@ public final class RiverTool implements CustomTool {
 			}
 			params.maxDepth = sf("Depth", params.maxDepth, 1, 30);
 			params.meandering = sf("Windiness", params.meandering, 0, 1.5f);
-			params.reach = sf("Terrain edit reach", params.reach, 8, 200);
-			if (ImGui.inputInt("Random seed", seedInput)) params.seed = seedInput.get();
-			ImGui.sameLine();
-			if (ImGui.button("New seed")) {
-				params.seed = (int) (System.nanoTime() ^ (System.nanoTime() >>> 17));
-				seedInput.set((int) params.seed);
-			}
+			params.oxbowLakes = sf("Oxbow lakes", params.oxbowLakes, 0, 1);
+			tip("Curved lakes left behind where the river used to run. They need fairly flat ground.");
 		}
+		boolean changed = params.fingerprint() != before;
+		displayFeatures();
+		if (!changed) before = params.fingerprint();
 
 		if (ImGui.checkbox("Hologram preview", hologram)) hologram = !hologram;
 		if (hologram) holoOpacity = sf("Hologram opacity", holoOpacity, 0.15f, 1f);
@@ -300,7 +334,6 @@ public final class RiverTool implements CustomTool {
 			params.valleyDepth = sf("Valley depth", params.valleyDepth, 1, 60);
 			params.terrainInfluence = sf("Terrain influence", params.terrainInfluence, 0, 1);
 			params.elevationSensitivity = sf("Elevation sensitivity", params.elevationSensitivity, 0, 1);
-			params.reach = sf("Terrain edit reach", params.reach, 8, 200);
 		}
 		if (advanced && ImGui.collapsingHeader("Hydrology")) {
 			boolean auto = !params.fixedWaterLevel;
@@ -311,13 +344,9 @@ public final class RiverTool implements CustomTool {
 			params.drainageInfluence = sf("Drainage influence", params.drainageInfluence, 0, 1);
 			params.downstreamWidening = sf("Downstream widening", params.downstreamWidening, 0, 1);
 			params.branching = sf("River branching", params.branching, 0, 1);
+			params.oxbowLakes = sf("Oxbow lakes", params.oxbowLakes, 0, 1);
 		}
 		if (advanced && ImGui.collapsingHeader("Generation")) {
-			if (ImGui.inputInt("Random seed", seedInput)) params.seed = seedInput.get();
-			if (ImGui.button("New seed")) {
-				params.seed = (int) (System.nanoTime() ^ (System.nanoTime() >>> 17));
-				seedInput.set((int) params.seed);
-			}
 			if (ImGui.combo("Generation resolution", resIdx, new String[] { "1 block (finest)", "2 blocks", "4 blocks", "8 blocks (fastest)" })) {
 				params.resolution = 1 << resIdx.get();
 			}
@@ -346,6 +375,8 @@ public final class RiverTool implements CustomTool {
 		}
 
 		ImGui.separator();
+		if (ImGui.button("Undo last point")) callDelete();
+		ImGui.sameLine();
 		if (ImGui.button("Reverse direction")) {
 			java.util.Collections.reverse(points);
 		}
@@ -368,6 +399,7 @@ public final class RiverTool implements CustomTool {
 		if (shownResult != null) {
 			ImGui.text(String.format("Main channel %.0f blocks, %d tributaries, %d threads, %d oxbows",
 				shownResult.mainLength, shownResult.tributaryCount, shownResult.threadCount, shownResult.oxbowCount));
+			if (shownResult.waterfallHeight > 1) ImGui.text("Tallest waterfall: " + shownResult.waterfallHeight + " blocks");
 			ImGui.text(shownResult.count + " columns, " + shownBlocks + " blocks");
 			for (String w : shownResult.warnings) ImGui.text("! " + w);
 		}

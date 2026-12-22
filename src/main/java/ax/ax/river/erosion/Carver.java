@@ -190,6 +190,10 @@ public final class Carver {
 					double bankRun = (Fl - Wf) / slope;
 					double bankTarget = Math.min(Fl, Wf + 0.5 + e * slope);
 					double fp = fpw * (1 + 0.5 * b * (inner ? 1 : -0.5)) * (0.7 + 0.6 * (0.5 + 0.5 * nB));
+					// Against a mountain or cliff the river only undercuts the foot: the higher the ground, the
+					// narrower the flat strip beside the water and the steeper the slope left standing above it.
+					double excess = Math.max(0, T - Fl - 3);
+					fp /= 1 + excess / 5;
 					double res = Mth2.clamp(T - Fl, -2, 2) * 0.35 * p.terrainInfluence;
 					double cutOverride = 0;
 					if (e <= fp) {
@@ -205,7 +209,7 @@ public final class Carver {
 						if (e <= 3.5) flags |= Grid.BANK;
 						else flags |= Grid.FLOOD;
 					} else {
-						double wr = p.wallRatio * (0.85 + 0.3 * nB);
+						double wr = p.wallRatio * (0.85 + 0.3 * nB) / (1 + excess / 8);
 						double fpLevel = Fl + res;
 						double lowered = fpLevel + (e - fp) / wr;
 						if (T > lowered) {

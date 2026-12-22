@@ -41,6 +41,15 @@ The panel starts in a **simple menu** (preset, width, depth, windiness, terrain 
 Tick **Advanced options** for every setting. After the first control point a translucent **hologram** of the river
 is shown in the world (toggle it and set its opacity in the panel); Enter places exactly what the hologram shows.
 
+### Features
+* **Follow terrain down to water**: click once and the river runs downhill until it reaches a lake, river or ocean
+  (puddles are ignored). With several points it passes through them first. A hollow too deep to leave ends in a pond.
+* **Mountains and cliffs** are gone around when there is a way; the river only undercuts the foot of the slope. The
+  panel warns when there is no way around. *Elevation sensitivity* sets how large a detour is allowed.
+* **Waterfalls** gather steep descents into tall falls with a plunge pool (*Smallest waterfall* sets the minimum).
+* **Bank decoration**: reeds, grass, ferns, mossy rocks, fallen logs, seagrass and lily pads.
+* **Oxbow lakes**: abandoned loops beside the river, on fairly level ground.
+
 **Terrain edit reach** is a hard limit (in blocks beyond the river bank) on how far terrain may be changed. Changes
 fade smoothly to nothing at that distance, erosion never acts outside it, existing lakes/ocean floors are never
 repainted, and trees or plants are left alone where the ground would move by only one block. Raise it for wider valleys.

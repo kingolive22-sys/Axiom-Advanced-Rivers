@@ -18,13 +18,52 @@ public final class FlowAnalysis {
 	public final int[] dir;        // index of the downstream cell, -1 = outlet
 	public final int[] acc;        // accumulated upstream cell count (including itself)
 
+	public final boolean[] outlet; // cells where the drainage network ends
+	public boolean foundWater;     // toWater mode only: there is a usable water body in range
+
+	/** Water bodies smaller than this (blocks squared) are puddles that a river does not end in. */
+	private static final int MIN_WATER_AREA = 150;
+
 	public FlowAnalysis(CoarseDem dem) {
+		this(dem, false);
+	}
+
+	/** @param toWater drain everything to existing water bodies instead of also off the edge of the area */
+	public FlowAnalysis(CoarseDem dem, boolean toWater) {
 		this.dem = dem;
 		int n = dem.nx * dem.nz;
 		filled = new float[n];
 		dir = new int[n];
 		acc = new int[n];
+		outlet = new boolean[n];
+		if (toWater) markWater();
 		run();
+	}
+
+	private void markWater() {
+		int n = outlet.length, need = Math.max(2, MIN_WATER_AREA / (dem.cell * dem.cell));
+		boolean[] seen = new boolean[n];
+		int[] q = new int[n];
+		for (int k = 0; k < n; k++) {
+			if (seen[k] || dem.water[k] == CoarseDem.NO_WATER) continue;
+			int head = 0, tail = 0;
+			q[tail++] = k;
+			seen[k] = true;
+			while (head < tail) {
+				int c = q[head++];
+				for (int d = 0; d < 8; d++) {
+					int a = c % dem.nx + DI[d], b = c / dem.nx + DJ[d];
+					if (!dem.inside(a, b)) continue;
+					int m = dem.idx(a, b);
+					if (seen[m] || dem.water[m] == CoarseDem.NO_WATER) continue;
+					seen[m] = true;
+					q[tail++] = m;
+				}
+			}
+			if (tail < need) continue;
+			for (int i = 0; i < tail; i++) outlet[q[i]] = true;
+			foundWater = true;
+		}
 	}
 
 	private static long key(float h, int idx) {
@@ -39,11 +78,11 @@ public final class FlowAnalysis {
 		for (int j = 0; j < nz; j++) {
 			for (int i = 0; i < nx; i++) {
 				int k = dem.idx(i, j);
-				boolean outlet = i == 0 || j == 0 || i == nx - 1 || j == nz - 1 || dem.water[k] != CoarseDem.NO_WATER || !dem.valid[k];
+				if (!foundWater) outlet[k] = i == 0 || j == 0 || i == nx - 1 || j == nz - 1 || dem.water[k] != CoarseDem.NO_WATER || !dem.valid[k];
 				float h = dem.valid[k] ? dem.h[k] : -64f;
 				if (dem.water[k] != CoarseDem.NO_WATER) h = dem.water[k];
 				filled[k] = h;
-				if (outlet) {
+				if (outlet[k]) {
 					done[k] = true;
 					pq.add(key(h, k));
 				}
@@ -57,7 +96,7 @@ public final class FlowAnalysis {
 				int a = i + DI[d], b = j + DJ[d];
 				if (a < 0 || b < 0 || a >= nx || b >= nz) continue;
 				int m = dem.idx(a, b);
-				if (done[m]) continue;
+				if (done[m] || (foundWater && !dem.valid[m])) continue;
 				done[m] = true;
 				float h = dem.valid[m] ? dem.h[m] : filled[k];
 				filled[m] = Math.max(h, filled[k] + eps);
@@ -68,13 +107,14 @@ public final class FlowAnalysis {
 		for (int j = 0; j < nz; j++) {
 			for (int i = 0; i < nx; i++) {
 				int k = dem.idx(i, j);
-				if (dem.water[k] != CoarseDem.NO_WATER || i == 0 || j == 0 || i == nx - 1 || j == nz - 1) {
+				if (outlet[k]) {
 					dir[k] = -1;
 					continue;
 				}
 				double best = 0;
 				int bi = -1;
 				for (int d = 0; d < 8; d++) {
+					if (!dem.inside(i + DI[d], j + DJ[d])) continue;
 					int m = dem.idx(i + DI[d], j + DJ[d]);
 					double dist = (DI[d] != 0 && DJ[d] != 0) ? 1.4142 : 1.0;
 					double slope = (filled[k] - filled[m]) / dist;
@@ -100,6 +140,12 @@ public final class FlowAnalysis {
 	/** Depression (lake) depth at a cell: filled surface minus real ground. */
 	public double depressionDepth(int k) {
 		return dem.valid[k] ? filled[k] - dem.h[k] : 0;
+	}
+
+	public int cellAt(double x, double z) {
+		int i = Math.max(0, Math.min(dem.nx - 1, dem.cellI(x)));
+		int j = Math.max(0, Math.min(dem.nz - 1, dem.cellJ(z)));
+		return dem.idx(i, j);
 	}
 
 	public double filledAt(double x, double z) {
