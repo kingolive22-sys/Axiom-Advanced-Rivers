@@ -20,6 +20,7 @@ public final class WorldScanner {
 
 	public boolean ok;
 	public int ground, water, top, state;
+	public byte cover;
 
 	public WorldScanner(BlockPalette palette) {
 		this.palette = palette;
@@ -32,6 +33,8 @@ public final class WorldScanner {
 		int minY = level.getMinY();
 		int y = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
 		top = y;
+		boolean log = false; // whether the lowest block looked through so far is a log
+		int lowest = y + 1;
 		for (; y >= minY; y--) {
 			pos.set(x, y, z);
 			BlockState s = level.getBlockState(pos);
@@ -41,9 +44,14 @@ public final class WorldScanner {
 				if (water == ColumnStore.INVALID && f.is(FluidTags.WATER)) water = y;
 				continue;
 			}
-			if (s.is(BlockTags.LEAVES) || s.is(BlockTags.LOGS) || !s.blocksMotion()) continue;
+			if (s.is(BlockTags.LEAVES) || s.is(BlockTags.LOGS) || !s.blocksMotion()) {
+				log = s.is(BlockTags.LOGS);
+				lowest = y;
+				continue;
+			}
 			ground = y;
 			state = palette.id(s);
+			cover = top <= y || water != ColumnStore.INVALID && top <= water ? 0 : lowest > y + 1 ? ColumnStore.OVERHANG : log ? ColumnStore.TRUNK : 0;
 			ok = true;
 			return;
 		}

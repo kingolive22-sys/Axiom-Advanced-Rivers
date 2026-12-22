@@ -275,6 +275,8 @@ public final class RiverTool implements CustomTool {
 			params.fallHeight = si("Smallest waterfall", Math.round(params.fallHeight), 2, 30);
 			tip("Descents of at least this many blocks become a waterfall.");
 		}
+		params.sandyBanks = sf("Sand on banks", params.sandyBanks, 0, 1);
+		tip("0: banks are made only of the surrounding ground. 1: full beaches.");
 		params.decoration = sf("Bank decoration", params.decoration, 0, 1);
 		tip("Reeds, grass, ferns, mossy rocks, fallen logs and water plants. 0 turns it off.");
 		params.reach = sf("Terrain edit reach", params.reach, 8, 200);
@@ -306,6 +308,8 @@ public final class RiverTool implements CustomTool {
 			}
 			params.maxDepth = sf("Depth", params.maxDepth, 1, 30);
 			params.meandering = sf("Windiness", params.meandering, 0, 1.5f);
+			params.erosionStrength = sf("Erosion", params.erosionStrength, 0, 1);
+			tip("How weathered the banks and cut slopes look: gullies, slumps, ledges and a ragged shoreline.");
 			params.oxbowLakes = sf("Oxbow lakes", params.oxbowLakes, 0, 1);
 			tip("Curved lakes left behind where the river used to run. They need fairly flat ground.");
 		}

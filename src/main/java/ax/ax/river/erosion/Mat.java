@@ -14,4 +14,5 @@ public final class Mat {
 	public static final byte STONE = 7;
 	public static final byte COARSE = 8;
 	public static final byte COBBLE = 9;
+	public static final byte EXPOSED = 10; // whatever the world already has at that depth: the layers the river cut into
 }

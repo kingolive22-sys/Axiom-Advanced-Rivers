@@ -13,11 +13,15 @@ public final class ColumnStore {
 	public static final int SHIFT = 5;
 	public static final int INVALID = Integer.MIN_VALUE;
 
+	/** What stands on a column: a tree trunk, or only branches reaching over it from a tree elsewhere. */
+	public static final byte TRUNK = 1, OVERHANG = 2;
+
 	public static final class Tile {
 		public final int[] ground = new int[TS * TS];
 		public final int[] water = new int[TS * TS];   // top water y or INVALID
 		public final int[] top = new int[TS * TS];     // highest non-air block y (vegetation included)
 		public final int[] state = new int[TS * TS];   // palette id of the ground's top block
+		public final byte[] cover = new byte[TS * TS]; // 0, TRUNK or OVERHANG
 		public final boolean[] valid = new boolean[TS * TS];
 
 		public Tile() {
@@ -25,13 +29,14 @@ public final class ColumnStore {
 		}
 
 		/** Fill one column; local coordinates 0..31. A tile must not be modified once it has been adopted by a store. */
-		public void set(int lx, int lz, boolean ok, int groundY, int waterY, int topY, int stateId) {
+		public void set(int lx, int lz, boolean ok, int groundY, int waterY, int topY, int stateId, byte coverKind) {
 			int k = (lz << SHIFT) | lx;
 			valid[k] = ok;
 			ground[k] = groundY;
 			water[k] = waterY;
 			top[k] = topY;
 			state[k] = stateId;
+			cover[k] = coverKind;
 		}
 	}
 
@@ -102,6 +107,11 @@ public final class ColumnStore {
 	public int top(int x, int z) {
 		Tile t = tile(x >> SHIFT, z >> SHIFT);
 		return t == null ? INVALID : t.top[slot(t, x, z)];
+	}
+
+	public byte cover(int x, int z) {
+		Tile t = tile(x >> SHIFT, z >> SHIFT);
+		return t == null ? 0 : t.cover[slot(t, x, z)];
 	}
 
 	public int state(int x, int z) {

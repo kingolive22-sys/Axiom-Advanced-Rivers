@@ -28,6 +28,7 @@ public final class RiverParams {
 	public boolean waterfalls = true;     // gather steep descents into real falls
 	public float fallHeight = 5;          // smallest descent that becomes a waterfall
 	public float decoration = 0.5f;       // 0..1 reeds, plants, mossy rocks and fallen logs along the banks
+	public float sandyBanks = 0.15f;      // 0..1 how much of the shore is sand or gravel instead of the local ground
 	public float oxbowLakes = 0.3f;       // 0..1 abandoned meander loops beside the river
 
 	// --- terrain ---
@@ -66,7 +67,7 @@ public final class RiverParams {
 		p.riverLength = riverLength; p.avgWidth = avgWidth; p.minWidth = minWidth; p.maxWidth = maxWidth;
 		p.maxDepth = maxDepth; p.meandering = meandering; p.curvature = curvature; p.complexity = complexity;
 		p.followToWater = followToWater; p.searchDistance = searchDistance; p.waterfalls = waterfalls; p.fallHeight = fallHeight;
-		p.decoration = decoration; p.oxbowLakes = oxbowLakes;
+		p.decoration = decoration; p.oxbowLakes = oxbowLakes; p.sandyBanks = sandyBanks;
 		p.reach = reach; p.erosionStrength = erosionStrength; p.bankSlope = bankSlope; p.floodplainWidth = floodplainWidth;
 		p.valleyDepth = valleyDepth; p.terrainInfluence = terrainInfluence; p.elevationSensitivity = elevationSensitivity;
 		p.fixedWaterLevel = fixedWaterLevel; p.waterLevel = waterLevel; p.waterOffset = waterOffset;
@@ -91,7 +92,7 @@ public final class RiverParams {
 	/** Stable hash of everything that influences the generated result. */
 	public long fingerprint() {
 		return Arrays.hashCode(new Object[] {
-			followToWater, searchDistance, waterfalls, fallHeight, decoration, oxbowLakes,
+			followToWater, searchDistance, waterfalls, fallHeight, decoration, oxbowLakes, sandyBanks,
 			reach, preset, bedStyle, riverLength, avgWidth, minWidth, maxWidth, maxDepth, meandering, curvature, complexity,
 			erosionStrength, bankSlope, floodplainWidth, valleyDepth, terrainInfluence, elevationSensitivity,
 			fixedWaterLevel, waterLevel, waterOffset, tributaryFrequency, drainageInfluence, downstreamWidening,

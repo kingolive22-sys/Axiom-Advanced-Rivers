@@ -12,6 +12,8 @@ public final class GenerationResult {
 	public int[] pour = new int[1024];
 	/** Bank decoration: x, y, z, {@link ax.ax.river.erosion.Decorator} code. */
 	public final List<int[]> decor = new ArrayList<>();
+	/** Branches of removed trees over ground that is not edited itself: x, z, lowest y, highest y. */
+	public final List<int[]> canopy = new ArrayList<>();
 	public int waterfallHeight;
 	public final List<String> warnings = new ArrayList<>();
 	public int reachCount, tributaryCount, oxbowCount, threadCount;

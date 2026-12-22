@@ -31,7 +31,7 @@ public final class HydraulicErosion {
 			}
 		}
 		if (starts.isEmpty()) return;
-		int drops = (int) Math.min(250_000, starts.size() * 0.25 * p.erosionStrength * quality);
+		int drops = (int) Math.min(250_000, starts.size() * 0.5 * p.erosionStrength * quality);
 		if (drops < 1) return;
 		Rng rng = new Rng(Rng.sub(p.seed, 31));
 		double strength = 0.15 + 0.5 * p.erosionStrength;

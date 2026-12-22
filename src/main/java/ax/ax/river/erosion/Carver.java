@@ -47,34 +47,37 @@ public final class Carver {
 		return grid;
 	}
 
-	private static byte bedMat(BedStyle style, double depthFrac, double n, boolean inner) {
-		switch (style) {
-			case ROCK:
-				return depthFrac > 0.55 ? (n > 0.2 ? Mat.COBBLE : Mat.STONE) : (n > -0.1 ? Mat.GRAVEL : Mat.COBBLE);
-			case GRAVEL:
-				return n > 0.45 ? Mat.SAND : Mat.GRAVEL;
-			case SAND_GRAVEL:
-				return depthFrac > 0.5 ? (n > 0.1 ? Mat.GRAVEL : Mat.SAND) : (n > 0.5 ? Mat.GRAVEL : Mat.SAND);
-			case MUD_SAND:
-				return depthFrac > 0.6 ? (n > 0.0 ? Mat.CLAY : Mat.MUD) : (inner || n > 0.3 ? Mat.SAND : Mat.MUD);
-			case SAND:
-			default:
-				return depthFrac > 0.7 && n > 0.5 ? Mat.GRAVEL : Mat.SAND;
-		}
+	/** Bed: river sediment in patches, the ground the river cut into everywhere else. */
+	private static byte bedMat(BedStyle style, double depthFrac, double n, double patch, boolean beach) {
+		if (beach) return sediment(style, n);
+		if (depthFrac < 0.35) return Mat.KEEP;
+		if (patch < -0.05) return Mat.EXPOSED;
+		return switch (style) {
+			case ROCK -> depthFrac > 0.55 && n > 0.2 ? Mat.COBBLE : n > 0.4 ? Mat.STONE : Mat.GRAVEL;
+			case GRAVEL -> Mat.GRAVEL;
+			case SAND_GRAVEL -> n > 0 ? Mat.GRAVEL : Mat.SAND;
+			case MUD_SAND -> depthFrac > 0.6 && n > 0 ? Mat.CLAY : n > -0.25 ? Mat.MUD : Mat.SAND;
+			case SAND -> n > 0.3 ? Mat.GRAVEL : Mat.SAND;
+		};
 	}
 
-	private static byte shoreMat(BedStyle style, double n) {
-		switch (style) {
-			case ROCK: return n > 0.1 ? Mat.COBBLE : Mat.GRAVEL;
-			case GRAVEL: return n > 0.5 ? Mat.SAND : Mat.GRAVEL;
-			case MUD_SAND: return n > 0.2 ? Mat.MUD : Mat.SAND;
-			default: return Mat.SAND;
-		}
+	/** What a beach is made of. */
+	private static byte sediment(BedStyle style, double n) {
+		return switch (style) {
+			case ROCK -> n > 0.1 ? Mat.COBBLE : Mat.GRAVEL;
+			case GRAVEL -> n > 0.5 ? Mat.SAND : Mat.GRAVEL;
+			case MUD_SAND -> n > 0.2 ? Mat.MUD : Mat.SAND;
+			default -> n > 0.35 ? Mat.GRAVEL : Mat.SAND;
+		};
+	}
+
+	private static double nC(Noise noise, int x, int z) {
+		return noise.n2(x * 0.37 - 5, z * 0.37 + 12);
 	}
 
 	private static void fillTile(Grid grid, SegmentIndex seg, ColumnStore store, RiverParams p, Noise noise, int tx, int tz, int[] segs) {
 		int ti = grid.tileIndex(tx, tz);
-		float[] H = grid.h[ti], B = grid.base[ti], O = grid.orig[ti], FA = grid.fall[ti];
+		float[] H = grid.h[ti], B = grid.base[ti], O = grid.orig[ti], FA = grid.fall[ti], AL = grid.along[ti];
 		short[] Wt = grid.w[ti];
 		int[] F = grid.flag[ti];
 		byte[] M = grid.mat[ti];
@@ -137,17 +140,28 @@ public final class Carver {
 				int i = seg.idx[g];
 				double t = bestT[k], lat = bestLat[k], edge = bestEdge[k];
 				double hw = seg.hwA[g] + (seg.hwB[g] - seg.hwA[g]) * t;
-				double wFull = 2 * hw;
 				int Wl = r.water[t < 0.5 ? i : i + 1];
 				double Wf = r.waterF[i] + (r.waterF[i + 1] - r.waterF[i]) * t;
 				double depthF = r.depthF[i] + (r.depthF[i + 1] - r.depthF[i]) * t;
 				double kappa = r.curv[i] + (r.curv[i + 1] - r.curv[i]) * t;
 				boolean lake = !Double.isNaN(r.lake[t < 0.5 ? i : i + 1]);
-				double b = Mth2.clamp(Math.abs(kappa) * wFull * 2.5, 0, 1);
+				double b = Mth2.clamp(Math.abs(kappa) * 2 * hw * 2.5, 0, 1);
 				if (r.flat) b *= 0.4;
 				boolean inner = lat * kappa > 0;
 				double nA = noise.n2(x * 0.11, z * 0.11);
 				double nB = noise.n2(x * 0.045 + 40, z * 0.045 - 17);
+				double arc = r.arc[i] + (r.arc[i + 1] - r.arc[i]) * t + (lat >= 0 ? 0 : 50_000);
+				AL[k] = (float) arc;
+				if (hw > 2) { // ragged shoreline: small coves and points instead of a clean offset curve
+					double bite = (0.5 + p.erosionStrength) * Math.min(hw, 9) * (0.5 * noise.n2(x * 0.11 + 9, z * 0.11) + 0.28 * nC(noise, x, z));
+					bite = Mth2.clamp(bite, -3, Math.min(3, hw - 1.5));
+					hw -= bite;
+					edge += bite;
+				}
+				double patch = noise.n2(x * 0.06 - 70, z * 0.06 + 31);
+				// beaches: a few patches, mostly on the inside of bends where rivers really drop their sand
+				double share = p.sandyBanks * (inner ? 1 + 1.5 * b : 0.6);
+				boolean beach = share > 0.01 && 0.5 + 0.75 * patch + 0.12 * nA < share;
 				double fpw = seg.fpw[g], vd = seg.vd[g];
 				double hOut = T;
 				double fallW = 1.0;
@@ -174,11 +188,11 @@ public final class Carver {
 						flags |= Grid.WET;
 						wOut = (short) Wl;
 						if (lake) flags |= Grid.LAKE;
-						mat = bedMat(style, dep / D, nA, inner);
+						mat = bedMat(style, dep / D, nA, patch, beach && dep < 0.6 * D);
 					} else {
 						hOut = Wl + Mth2.clamp(0.3 - dep * 0.4, 0, 1.0);
 						flags |= Grid.BAR;
-						mat = shoreMat(style, nA);
+						mat = beach ? sediment(style, nA) : Mat.KEEP;
 					}
 				} else {
 					double e = edge;
@@ -186,6 +200,7 @@ public final class Carver {
 					double floodH = 1.0 + 1.1 * (0.5 + 0.5 * nB) + (outer ? 1.6 * b : 0);
 					double Fl = Wf + floodH;
 					double slope = p.bankSlope * (outer ? 1 + 1.2 * b : 1 - 0.35 * b);
+					slope *= 1 + 0.6 * noise.n1(arc / 19); // slumped stretches between steeper ones
 					slope = Math.max(0.15, slope);
 					double bankRun = (Fl - Wf) / slope;
 					double bankTarget = Math.min(Fl, Wf + 0.5 + e * slope);
@@ -195,8 +210,7 @@ public final class Carver {
 					double excess = Math.max(0, T - Fl - 3);
 					fp /= 1 + excess / 5;
 					double res = Mth2.clamp(T - Fl, -2, 2) * 0.35 * p.terrainInfluence;
-					double cutOverride = 0;
-					if (e <= fp) {
+										if (e <= fp) {
 						double target = bankTarget + res * Mth2.smoothstep(bankRun, bankRun + 3, e);
 						double raiseLimit = 3 * (1 - Mth2.smoothstep(0.6 * fp, fp, e));
 						target = Math.min(target, T + raiseLimit);
@@ -209,13 +223,12 @@ public final class Carver {
 						if (e <= 3.5) flags |= Grid.BANK;
 						else flags |= Grid.FLOOD;
 					} else {
-						double wr = p.wallRatio * (0.85 + 0.3 * nB) / (1 + excess / 8);
+						double wr = p.wallRatio * (0.85 + 0.3 * nB) * (1 + 0.5 * noise.n1(arc / 27 + 300)) / (1 + excess / 8);
 						double fpLevel = Fl + res;
 						double lowered = fpLevel + (e - fp) / wr;
 						if (T > lowered) {
 							double cut = T - lowered;
 							hOut = T - vd * Math.tanh(cut / vd);
-							cutOverride = cut;
 						} else {
 							hOut = T;
 						}
@@ -225,15 +238,7 @@ public final class Carver {
 					double fallInner = Math.max(4.0, 0.4 * p.reach);
 					fallW = e <= fallInner ? 1.0 : 1.0 - Mth2.smoothstep(fallInner, Math.max(fallInner + 1, p.reach), e);
 					hOut = T - fallW * (T - hOut);
-					if (hOut < T - 0.5 || hOut > T + 0.5) {
-						double dh = T - hOut;
-						if (e <= 2.5 + 2 * nA) mat = shoreMat(style, nA + 0.3);
-						else if (dh >= 5 && (style == BedStyle.ROCK || style == BedStyle.GRAVEL) && e > fp) mat = Mat.STONE;
-						else if (e <= 6 && style != BedStyle.ROCK && nA > 0.35) mat = Mat.COARSE;
-					} else if (e <= 1.5 && hOut <= Wl + 1.5) {
-						mat = shoreMat(style, nA);
-					}
-					if (cutOverride > 0 && cutOverride > 12 && style == BedStyle.ROCK) mat = Mat.STONE;
+					if (beach && e <= 2.2 + 1.5 * nA && hOut <= Wl + 2) mat = sediment(style, nA);
 				}
 				H[k] = (float) hOut;
 				B[k] = (float) hOut;

@@ -48,6 +48,9 @@ is shown in the world (toggle it and set its opacity in the panel); Enter places
   panel warns when there is no way around. *Elevation sensitivity* sets how large a detour is allowed.
 * **Waterfalls** gather steep descents into tall falls with a plunge pool (*Smallest waterfall* sets the minimum).
 * **Bank decoration**: reeds, grass, ferns, mossy rocks, fallen logs, seagrass and lily pads.
+* **Natural banks**: the shore is the ground that was already there, and steep cuts show the layers the world really has
+  at that depth. *Sand on banks* adds beaches, mostly inside bends. *Erosion* sets how rough things get: gullies, slumps,
+  ledges and a ragged shoreline. Low plants move with the ground, and trees are removed whole or left standing.
 * **Oxbow lakes**: abandoned loops beside the river, on fairly level ground.
 
 **Terrain edit reach** is a hard limit (in blocks beyond the river bank) on how far terrain may be changed. Changes

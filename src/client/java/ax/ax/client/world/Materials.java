@@ -15,12 +15,12 @@ public final class Materials {
 	public static final BlockState AIR = Blocks.AIR.defaultBlockState();
 	public static final BlockState WATER = Blocks.WATER.defaultBlockState();
 	private static final BlockState GRASS = Blocks.GRASS_BLOCK.defaultBlockState();
-	private static final BlockState DIRT = Blocks.DIRT.defaultBlockState();
+	static final BlockState DIRT = Blocks.DIRT.defaultBlockState();
 	private static final BlockState SAND = Blocks.SAND.defaultBlockState();
 	private static final BlockState GRAVEL = Blocks.GRAVEL.defaultBlockState();
 	private static final BlockState CLAY = Blocks.CLAY.defaultBlockState();
 	private static final BlockState MUD = Blocks.MUD.defaultBlockState();
-	private static final BlockState STONE = Blocks.STONE.defaultBlockState();
+	static final BlockState STONE = Blocks.STONE.defaultBlockState();
 	private static final BlockState COARSE = Blocks.COARSE_DIRT.defaultBlockState();
 	private static final BlockState COBBLE = Blocks.COBBLESTONE.defaultBlockState();
 
@@ -54,7 +54,7 @@ public final class Materials {
 	}
 
 	public static boolean isSoil(byte mat) {
-		return mat == Mat.KEEP || mat == Mat.GRASS || mat == Mat.DIRT || mat == Mat.COARSE;
+		return mat == Mat.KEEP || mat == Mat.EXPOSED || mat == Mat.GRASS || mat == Mat.DIRT || mat == Mat.COARSE;
 	}
 
 	/** Block at the new surface. {@code original} is the column's original top block (may be null). */
@@ -71,11 +71,21 @@ public final class Materials {
 			case Mat.COBBLE -> COBBLE;
 			default -> original != null ? original : GRASS;
 		};
-		if (underWater && (s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.PODZOL) || s.is(Blocks.MYCELIUM) || s.is(Blocks.SNOW_BLOCK))) return DIRT;
-		return s;
+		return underWater && isTurf(s) ? DIRT : s;
 	}
 
-	public static BlockState sub(byte mat) {
+	/** Surface-only blocks that become dirt when buried or under water. */
+	private static boolean isTurf(BlockState s) {
+		return s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.PODZOL) || s.is(Blocks.MYCELIUM) || s.is(Blocks.SNOW_BLOCK);
+	}
+
+	/** Block used under a new surface: more of the same as the ground around it. */
+	public static BlockState fill(byte mat, BlockState original) {
+		if (mat != Mat.KEEP && mat != Mat.EXPOSED) return sub(mat);
+		return original == null || isTurf(original) ? DIRT : original;
+	}
+
+	private static BlockState sub(byte mat) {
 		return switch (mat) {
 			case Mat.SAND -> SAND;
 			case Mat.GRAVEL -> GRAVEL;

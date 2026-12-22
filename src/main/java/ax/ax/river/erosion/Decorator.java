@@ -23,6 +23,9 @@ public final class Decorator {
 	/** How far from the water plants are placed. */
 	private static final int RANGE = 5;
 
+	/** Plants and bushes up to this tall move with the ground instead of being cleared. */
+	public static final int PLANT_HEIGHT = 3;
+
 	private static final int[] DX = { 1, -1, 0, 0 }, DZ = { 0, 0, 1, -1 };
 
 	public static void run(Grid g, ColumnStore store, RiverParams p, List<int[]> out) {
@@ -88,10 +91,11 @@ public final class Decorator {
 		return g.wet(x, z) ? Math.min((int) Math.floor(g.h(x, z)), g.w(x, z) - 1) : Math.round(g.h(x, z));
 	}
 
-	/** Dry ground with nothing standing on it (edited columns have already been cleared). */
+	/** Dry ground with nothing standing on it. Edited columns were cleared, except that low plants are put back. */
 	private static boolean open(Grid g, ColumnStore store, int x, int z) {
 		if (!g.editable(x, z) || store.water(x, z) != ColumnStore.INVALID) return false;
-		return (g.flag(x, z) & Grid.EDITED) != 0 || store.top(x, z) <= store.ground(x, z);
+		int tall = store.top(x, z) - store.ground(x, z);
+		return tall <= 0 || ((g.flag(x, z) & Grid.EDITED) != 0 && tall > PLANT_HEIGHT);
 	}
 
 	private static double waterDistance(Grid g, int x, int z) {

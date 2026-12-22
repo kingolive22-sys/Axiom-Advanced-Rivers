@@ -152,7 +152,7 @@ final class RiverJob {
 					}
 				}
 				case BUILD -> {
-					if (builder.step(Math.max(1_000_000L, end - System.nanoTime()))) stage = Stage.DONE;
+					if (builder.step(level, Math.max(1_000_000L, end - System.nanoTime()))) stage = Stage.DONE;
 				}
 				default -> { }
 			}
@@ -198,7 +198,7 @@ final class RiverJob {
 				for (int lx = 0; lx < ColumnStore.TS; lx++) {
 					scanner.scan(level, tx * ColumnStore.TS + lx, tz * ColumnStore.TS + lz);
 					tile.set(lx, lz, scanner.ok, scanner.ok ? scanner.ground : 0, scanner.ok ? scanner.water : ColumnStore.INVALID,
-						scanner.ok ? scanner.top : 0, scanner.ok ? scanner.state : -1);
+						scanner.ok ? scanner.top : 0, scanner.ok ? scanner.state : -1, scanner.ok ? scanner.cover : 0);
 				}
 			}
 			cache.tiles.put(key, tile);

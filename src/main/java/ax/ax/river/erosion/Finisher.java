@@ -17,6 +17,17 @@ public final class Finisher {
 
 	private static final int[] DX = { 1, -1, 0, 0 }, DZ = { 0, 0, 1, -1 };
 
+	/** Largest height difference to a neighbour, measured to the water surface where that is wet. */
+	public static double steepness(Grid g, int x, int z) {
+		double h = g.h(x, z), most = 0;
+		for (int d = 0; d < 4; d++) {
+			int nx = x + DX[d], nz = z + DZ[d];
+			double n = g.wet(nx, nz) ? g.w(nx, nz) : g.h(nx, nz);
+			if (!Double.isNaN(n)) most = Math.max(most, Math.abs(h - n));
+		}
+		return most;
+	}
+
 	/** True if water beside this dry cell stands higher than {@code ground}. */
 	public static boolean holdsWater(Grid g, int x, int z, int ground) {
 		for (int d = 0; d < 4; d++) if (g.wet(x + DX[d], z + DZ[d]) && g.w(x + DX[d], z + DZ[d]) > ground) return true;
@@ -58,7 +69,7 @@ public final class Finisher {
 					g.setFlag(x, z, (g.flag(x, z) | Grid.WET | Grid.LAKE) & ~(Grid.BANK | Grid.VALLEY | Grid.BAR));
 					g.setW(x, z, w);
 					g.setH(x, z, Math.min(g.h(x, z), w - 1f));
-					g.setMat(x, z, ax.ax.river.erosion.Mat.SAND);
+					g.setMat(x, z, Mat.EXPOSED);
 					q.add(new int[] { x, z });
 				}
 			}
@@ -120,7 +131,6 @@ public final class Finisher {
 					if (g.editable(nx, nz) && g.h(nx, nz) < w) {
 						g.setH(nx, nz, w);
 						g.orFlag(nx, nz, Grid.SEAL);
-						if (g.mat(nx, nz) == Mat.KEEP) g.setMat(nx, nz, Mat.SAND);
 						changes++;
 					}
 				}
@@ -141,7 +151,6 @@ public final class Finisher {
 				if (g.h(r[0], r[1]) < r[2]) {
 					g.setH(r[0], r[1], r[2]);
 					g.orFlag(r[0], r[1], Grid.SEAL);
-					if (g.mat(r[0], r[1]) == Mat.KEEP) g.setMat(r[0], r[1], Mat.SAND);
 					changes++;
 				}
 			}
