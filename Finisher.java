@@ -1,0 +1,138 @@
+package ax.ax.river.erosion;
+
+import ax.ax.river.terrain.ColumnStore;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+
+/**
+ * Final guarantees: lake flooding, terraced water steps with solid sills, and leak-free banks.
+ *
+ * Minecraft source blocks spread sideways into any air next to them, so for every water cell each
+ * 4-neighbour must be water at the same level, or solid at the water level or higher. Where the water
+ * level steps down along the river, the last cell of the upper pool becomes a gravel riffle (sill) so
+ * no water can pour over the step.
+ */
+public final class Finisher {
+	private Finisher() {}
+
+	private static final int[] DX = { 1, -1, 0, 0 }, DZ = { 0, 0, 1, -1 };
+
+	public static void floodLakes(Grid g, ColumnStore store) {
+		ArrayDeque<int[]> q = new ArrayDeque<>();
+		forEach(g, (x, z, t, k) -> {
+			if ((g.flag[t][k] & (Grid.WET | Grid.LAKE)) == (Grid.WET | Grid.LAKE)) q.add(new int[] { x, z });
+		});
+		int cap = 300_000;
+		while (!q.isEmpty() && cap-- > 0) {
+			int[] c = q.poll();
+			short w = g.w(c[0], c[1]);
+			for (int d = 0; d < 4; d++) {
+				int x = c[0] + DX[d], z = c[1] + DZ[d];
+				if (!g.editable(x, z) || g.wet(x, z)) continue;
+				if (store.water(x, z) != ColumnStore.INVALID) continue; // already water: never repaint existing lakes or seabed
+				if (g.h(x, z) < w - 0.5f) {
+					g.setFlag(x, z, (g.flag(x, z) | Grid.WET | Grid.LAKE) & ~(Grid.BANK | Grid.VALLEY | Grid.BAR));
+					g.setW(x, z, w);
+					g.setH(x, z, Math.min(g.h(x, z), w - 1f));
+					g.setMat(x, z, ax.ax.river.erosion.Mat.SAND);
+					q.add(new int[] { x, z });
+				}
+			}
+		}
+	}
+
+	/**
+	 * Enforces the leak-free invariant until it holds everywhere: for every water cell and each of its four
+	 * neighbours, the neighbour must be (a) water at the same level, or (b) solid up to the water level.
+	 *
+	 *  - dry neighbour lower than the water      -> raise it to the water level (bank)
+	 *  - our water next to lower water of ours   -> the upper cell becomes a gravel sill (riffle)
+	 *  - our water next to an existing lake      -> adopt the lake's level so the two bodies join
+	 *
+	 * Every rule only ever raises ground, lowers a water level, or turns water into land, so the loop
+	 * terminates; it is capped anyway.
+	 */
+	public static void seal(Grid g, ColumnStore store) {
+		for (int iter = 0; iter < 8; iter++) {
+			ArrayList<int[]> wet = new ArrayList<>();
+			forEach(g, (x, z, t, k) -> {
+				if ((g.flag[t][k] & Grid.WET) != 0) wet.add(new int[] { x, z });
+			});
+			int changes = 0;
+			for (int[] c : wet) {
+				int x = c[0], z = c[1];
+				if (!g.wet(x, z)) continue; // already turned into a sill this pass
+				for (int d = 0; d < 4; d++) {
+					int nx = x + DX[d], nz = z + DZ[d];
+					if (!g.has(nx, nz)) continue;
+					int w = g.w(x, z);
+					if (g.wet(nx, nz)) {
+						if (g.w(nx, nz) < w) {
+							g.setFlag(x, z, (g.flag(x, z) & ~(Grid.WET | Grid.LAKE)) | Grid.SILL);
+							g.setW(x, z, Grid.NO_W);
+							g.setH(x, z, w);
+							g.setMat(x, z, Mat.GRAVEL);
+							changes++;
+							break;
+						}
+						continue;
+					}
+					int ow = store.water(nx, nz);
+					if (ow != ColumnStore.INVALID) { // an existing lake or ocean
+						if (ow != w) {
+							g.setW(x, z, (short) ow);
+							g.setH(x, z, Math.min(g.h(x, z), ow - 1f));
+							changes++;
+						}
+						continue;
+					}
+					if (g.editable(nx, nz) && g.h(nx, nz) < w) {
+						g.setH(nx, nz, w);
+						g.orFlag(nx, nz, Grid.SEAL);
+						if (g.mat(nx, nz) == Mat.KEEP) g.setMat(nx, nz, Mat.SAND);
+						changes++;
+					}
+				}
+			}
+			// existing lakes/oceans must not lose their banks to our carving either
+			ArrayList<int[]> raise = new ArrayList<>();
+			forEach(g, (x, z, t, k) -> {
+				if ((g.flag[t][k] & Grid.WET) != 0) return;
+				int ow = store.water(x, z);
+				if (ow == ColumnStore.INVALID) return;
+				for (int d = 0; d < 4; d++) {
+					int nx = x + DX[d], nz = z + DZ[d];
+					if (!g.editable(nx, nz) || g.wet(nx, nz) || store.water(nx, nz) != ColumnStore.INVALID) continue;
+					if (g.h(nx, nz) < ow) raise.add(new int[] { nx, nz, ow });
+				}
+			});
+			for (int[] r : raise) {
+				if (g.h(r[0], r[1]) < r[2]) {
+					g.setH(r[0], r[1], r[2]);
+					g.orFlag(r[0], r[1], Grid.SEAL);
+					if (g.mat(r[0], r[1]) == Mat.KEEP) g.setMat(r[0], r[1], Mat.SAND);
+					changes++;
+				}
+			}
+			if (changes == 0) break;
+		}
+	}
+
+	public interface CellVisitor {
+		void visit(int x, int z, int tile, int slot);
+	}
+
+	public static void forEach(Grid g, CellVisitor v) {
+		for (int tz = g.tz0; tz < g.tz0 + g.ntz; tz++) {
+			for (int tx = g.tx0; tx < g.tx0 + g.ntx; tx++) {
+				int t = g.tileIndex(tx, tz);
+				if (g.h[t] == null) continue;
+				for (int k = 0; k < Grid.TS * Grid.TS; k++) {
+					if ((g.flag[t][k] & Grid.NOEDIT) != 0) continue;
+					v.visit((tx << Grid.SH) + (k & Grid.MASK), (tz << Grid.SH) + (k >> Grid.SH), t, k);
+				}
+			}
+		}
+	}
+}

@@ -36,6 +36,15 @@ If the build reports an unknown Minecraft method, see "Known limitations" -> *Un
 * Presets: Mountain Stream, Alpine River, Forest River, Plains River, Large Meandering River, Braided River.
 * Settings persist in `config/ax-river.properties`.
 
+### Menu and hologram
+The panel starts in a **simple menu** (preset, width, depth, windiness, terrain edit reach, seed, hologram).
+Tick **Advanced options** for every setting. After the first control point a translucent **hologram** of the river
+is shown in the world (toggle it and set its opacity in the panel); Enter places exactly what the hologram shows.
+
+**Terrain edit reach** is a hard limit (in blocks beyond the river bank) on how far terrain may be changed. Changes
+fade smoothly to nothing at that distance, erosion never acts outside it, existing lakes/ocean floors are never
+repainted, and trees or plants are left alone where the ground would move by only one block. Raise it for wider valleys.
+
 ### Settings
 River shape (length, average/min/max width, max depth, meandering, curvature, complexity) · Terrain (erosion,
 bank slope, floodplain width, valley depth, terrain influence, elevation sensitivity) · Hydrology (automatic
