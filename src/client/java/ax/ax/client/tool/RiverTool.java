@@ -57,6 +57,9 @@ public final class RiverTool implements CustomTool {
 
 	private long lastFp = Long.MIN_VALUE, lastChange;
 	private boolean wantDraft, wantFinal, saveDue;
+	private boolean advanced = false;
+	private boolean hologram = true;
+	private float holoOpacity = 0.55f;
 	private String message = "Right-click terrain to place the first point.";
 
 	// ImGui scratch holders
@@ -157,7 +160,10 @@ public final class RiverTool implements CustomTool {
 			int[] p = points.get(i);
 			marker.render(rc, Vec3.atLowerCornerOf(new BlockPos(p[0], p[1], p[2])), i == points.size() - 1 ? Effects.BLUE : Effects.RED);
 		}
-		if (shown != null) shown.render(rc, Vec3.ZERO, shownFinal ? 0.92f : 0.7f, 0.3f);
+		if (shown != null && hologram) {
+			float a = shownFinal ? holoOpacity : holoOpacity * 0.75f;
+			shown.render(rc, Vec3.ZERO, a, Math.min(1f, 0.3f + a * 0.5f));
+		}
 	}
 
 	private void tick(ClientLevel level) {
@@ -253,7 +259,31 @@ public final class RiverTool implements CustomTool {
 			presetChanged = true;
 		}
 
-		if (ImGui.collapsingHeader("River shape")) {
+		if (!advanced) {
+			float w0 = params.avgWidth;
+			float w1 = sf("Width", w0, 2, 150);
+			if (w1 != w0 && w0 > 0) { // keep min/max width in proportion
+				float k = w1 / w0;
+				params.avgWidth = w1;
+				params.minWidth *= k;
+				params.maxWidth *= k;
+			}
+			params.maxDepth = sf("Depth", params.maxDepth, 1, 30);
+			params.meandering = sf("Windiness", params.meandering, 0, 1.5f);
+			params.reach = sf("Terrain edit reach", params.reach, 8, 200);
+			if (ImGui.inputInt("Random seed", seedInput)) params.seed = seedInput.get();
+			ImGui.sameLine();
+			if (ImGui.button("New seed")) {
+				params.seed = (int) (System.nanoTime() ^ (System.nanoTime() >>> 17));
+				seedInput.set((int) params.seed);
+			}
+		}
+
+		if (ImGui.checkbox("Hologram preview", hologram)) hologram = !hologram;
+		if (hologram) holoOpacity = sf("Hologram opacity", holoOpacity, 0.15f, 1f);
+		if (ImGui.checkbox("Advanced options", advanced)) advanced = !advanced;
+
+		if (advanced && ImGui.collapsingHeader("River shape")) {
 			params.riverLength = si("River length (1 point)", (int) params.riverLength, 50, 6000);
 			params.avgWidth = sf("Average width", params.avgWidth, 2, 150);
 			params.minWidth = sf("Minimum width", params.minWidth, 1, 150);
@@ -263,15 +293,16 @@ public final class RiverTool implements CustomTool {
 			params.curvature = sf("Curvature", params.curvature, 0, 1);
 			params.complexity = sf("River complexity", params.complexity, 0, 1);
 		}
-		if (ImGui.collapsingHeader("Terrain")) {
+		if (advanced && ImGui.collapsingHeader("Terrain")) {
 			params.erosionStrength = sf("Erosion strength", params.erosionStrength, 0, 1);
 			params.bankSlope = sf("Bank slope", params.bankSlope, 0.15f, 2.5f);
 			params.floodplainWidth = sf("Floodplain width", params.floodplainWidth, 0, 250);
 			params.valleyDepth = sf("Valley depth", params.valleyDepth, 1, 60);
 			params.terrainInfluence = sf("Terrain influence", params.terrainInfluence, 0, 1);
 			params.elevationSensitivity = sf("Elevation sensitivity", params.elevationSensitivity, 0, 1);
+			params.reach = sf("Terrain edit reach", params.reach, 8, 200);
 		}
-		if (ImGui.collapsingHeader("Hydrology")) {
+		if (advanced && ImGui.collapsingHeader("Hydrology")) {
 			boolean auto = !params.fixedWaterLevel;
 			if (ImGui.checkbox("Automatic water level", auto)) params.fixedWaterLevel = auto;
 			if (params.fixedWaterLevel) params.waterLevel = si("Water level (Y)", params.waterLevel, -64, 320);
@@ -281,7 +312,7 @@ public final class RiverTool implements CustomTool {
 			params.downstreamWidening = sf("Downstream widening", params.downstreamWidening, 0, 1);
 			params.branching = sf("River branching", params.branching, 0, 1);
 		}
-		if (ImGui.collapsingHeader("Generation")) {
+		if (advanced && ImGui.collapsingHeader("Generation")) {
 			if (ImGui.inputInt("Random seed", seedInput)) params.seed = seedInput.get();
 			if (ImGui.button("New seed")) {
 				params.seed = (int) (System.nanoTime() ^ (System.nanoTime() >>> 17));
@@ -294,7 +325,7 @@ public final class RiverTool implements CustomTool {
 			params.scale = sf("Generation scale", params.scale, 0.25f, 4f);
 		}
 
-		if (ImGui.collapsingHeader("Control points (" + points.size() + ")")) {
+		if (advanced && ImGui.collapsingHeader("Control points (" + points.size() + ")")) {
 			int remove = -1;
 			for (int i = 0; i < points.size(); i++) {
 				ImGui.pushID(i);

@@ -15,6 +15,18 @@ public final class DeltaSmoother {
 	private static final int LOCKED = Grid.WET | Grid.SILL | Grid.SEAL | Grid.BAR | Grid.LAKE | Grid.NOEDIT;
 	private static final int SMOOTH = Grid.VALLEY | Grid.FLOOD;
 
+	/** After erosion: scale each cell's erosion change by its fall-off weight, so nothing outside the corridor changes. */
+	public static void confine(Grid g) {
+		for (int t = 0; t < g.h.length; t++) {
+			if (g.h[t] == null) continue;
+			for (int k = 0; k < Grid.TS * Grid.TS; k++) {
+				float hc = g.h[t][k];
+				if (Float.isNaN(hc) || (g.flag[t][k] & LOCKED) != 0) continue;
+				g.h[t][k] = g.base[t][k] + (hc - g.base[t][k]) * g.fall[t][k];
+			}
+		}
+	}
+
 	public static void run(Grid g, int passes) {
 		int nt = g.h.length;
 		for (int pass = 0; pass < passes; pass++) {

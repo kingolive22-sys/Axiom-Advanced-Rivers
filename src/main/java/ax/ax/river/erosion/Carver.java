@@ -74,7 +74,7 @@ public final class Carver {
 
 	private static void fillTile(Grid grid, SegmentIndex seg, ColumnStore store, RiverParams p, Noise noise, int tx, int tz, int[] segs) {
 		int ti = grid.tileIndex(tx, tz);
-		float[] H = grid.h[ti], B = grid.base[ti], O = grid.orig[ti];
+		float[] H = grid.h[ti], B = grid.base[ti], O = grid.orig[ti], FA = grid.fall[ti];
 		short[] Wt = grid.w[ti];
 		int[] F = grid.flag[ti];
 		byte[] M = grid.mat[ti];
@@ -150,6 +150,7 @@ public final class Carver {
 				double nB = noise.n2(x * 0.045 + 40, z * 0.045 - 17);
 				double fpw = seg.fpw[g], vd = seg.vd[g];
 				double hOut = T;
+				double fallW = 1.0;
 				int flags = 0;
 				byte mat = Mat.KEEP;
 				short wOut = Grid.NO_W;
@@ -216,6 +217,10 @@ public final class Carver {
 						}
 						flags |= Grid.VALLEY;
 					}
+					// fade every dry change to zero at 'reach' so the edit area has no edge and no cliff
+					double fallInner = Math.max(4.0, 0.4 * p.reach);
+					fallW = e <= fallInner ? 1.0 : 1.0 - Mth2.smoothstep(fallInner, Math.max(fallInner + 1, p.reach), e);
+					hOut = T - fallW * (T - hOut);
 					if (hOut < T - 0.5 || hOut > T + 0.5) {
 						double dh = T - hOut;
 						if (e <= 2.5 + 2 * nA) mat = shoreMat(style, nA + 0.3);
@@ -228,6 +233,7 @@ public final class Carver {
 				}
 				H[k] = (float) hOut;
 				B[k] = (float) hOut;
+				FA[k] = (float) fallW;
 				Wt[k] = wOut;
 				F[k] = flags;
 				M[k] = mat;

@@ -30,6 +30,7 @@ public final class Finisher {
 			for (int d = 0; d < 4; d++) {
 				int x = c[0] + DX[d], z = c[1] + DZ[d];
 				if (!g.editable(x, z) || g.wet(x, z)) continue;
+				if (store.water(x, z) != ColumnStore.INVALID) continue; // already water: never repaint existing lakes or seabed
 				if (g.h(x, z) < w - 0.5f) {
 					g.setFlag(x, z, (g.flag(x, z) | Grid.WET | Grid.LAKE) & ~(Grid.BANK | Grid.VALLEY | Grid.BAR));
 					g.setW(x, z, w);

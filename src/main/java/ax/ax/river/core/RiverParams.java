@@ -27,6 +27,7 @@ public final class RiverParams {
 	public float bankSlope = 0.6f;        // rise / run of the banks
 	public float floodplainWidth = 22;
 	public float valleyDepth = 9;
+	public float reach = 40f;             // hard limit (blocks past the bank) on how far terrain may be changed
 	public float terrainInfluence = 0.5f; // 0..1 how much natural relief survives in the floodplain
 	public float elevationSensitivity = 0.5f; // 0..1 how strongly the path avoids hills
 
@@ -56,7 +57,7 @@ public final class RiverParams {
 		p.preset = preset; p.bedStyle = bedStyle;
 		p.riverLength = riverLength; p.avgWidth = avgWidth; p.minWidth = minWidth; p.maxWidth = maxWidth;
 		p.maxDepth = maxDepth; p.meandering = meandering; p.curvature = curvature; p.complexity = complexity;
-		p.erosionStrength = erosionStrength; p.bankSlope = bankSlope; p.floodplainWidth = floodplainWidth;
+		p.reach = reach; p.erosionStrength = erosionStrength; p.bankSlope = bankSlope; p.floodplainWidth = floodplainWidth;
 		p.valleyDepth = valleyDepth; p.terrainInfluence = terrainInfluence; p.elevationSensitivity = elevationSensitivity;
 		p.fixedWaterLevel = fixedWaterLevel; p.waterLevel = waterLevel; p.waterOffset = waterOffset;
 		p.tributaryFrequency = tributaryFrequency; p.drainageInfluence = drainageInfluence;
@@ -71,7 +72,7 @@ public final class RiverParams {
 		RiverParams p = copy();
 		float s = scale;
 		p.riverLength *= s; p.avgWidth *= s; p.minWidth *= s; p.maxWidth *= s; p.maxDepth *= s;
-		p.floodplainWidth *= s; p.valleyDepth *= s;
+		p.floodplainWidth *= s; p.valleyDepth *= s; p.reach *= s;
 		p.minWidth = Math.min(p.minWidth, p.avgWidth);
 		p.maxWidth = Math.max(p.maxWidth, p.avgWidth);
 		return p;
@@ -80,7 +81,7 @@ public final class RiverParams {
 	/** Stable hash of everything that influences the generated result. */
 	public long fingerprint() {
 		return Arrays.hashCode(new Object[] {
-			preset, bedStyle, riverLength, avgWidth, minWidth, maxWidth, maxDepth, meandering, curvature, complexity,
+			reach, preset, bedStyle, riverLength, avgWidth, minWidth, maxWidth, maxDepth, meandering, curvature, complexity,
 			erosionStrength, bankSlope, floodplainWidth, valleyDepth, terrainInfluence, elevationSensitivity,
 			fixedWaterLevel, waterLevel, waterOffset, tributaryFrequency, drainageInfluence, downstreamWidening,
 			branching, seed, resolution, scale, wallRatio, barFrequency, islandFrequency, riffle

@@ -11,7 +11,7 @@ public final class Grid {
 	public static final short NO_W = Short.MIN_VALUE;
 
 	public final int tx0, tz0, ntx, ntz;
-	public final float[][] h, base, orig;
+	public final float[][] h, base, orig, fall;
 	public final short[][] w;
 	public final int[][] flag;
 	public final byte[][] mat;
@@ -19,7 +19,7 @@ public final class Grid {
 	public Grid(int tx0, int tz0, int ntx, int ntz) {
 		this.tx0 = tx0; this.tz0 = tz0; this.ntx = ntx; this.ntz = ntz;
 		int n = ntx * ntz;
-		h = new float[n][]; base = new float[n][]; orig = new float[n][]; w = new short[n][]; flag = new int[n][]; mat = new byte[n][];
+		h = new float[n][]; base = new float[n][]; orig = new float[n][]; fall = new float[n][]; w = new short[n][]; flag = new int[n][]; mat = new byte[n][];
 	}
 
 	public int tileIndex(int tx, int tz) {
@@ -39,6 +39,7 @@ public final class Grid {
 		h[t] = new float[TS * TS];
 		base[t] = new float[TS * TS];
 		orig[t] = new float[TS * TS];
+		fall[t] = new float[TS * TS];
 		w[t] = new short[TS * TS];
 		flag[t] = new int[TS * TS];
 		mat[t] = new byte[TS * TS];

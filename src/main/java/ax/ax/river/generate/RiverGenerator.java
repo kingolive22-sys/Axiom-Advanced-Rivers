@@ -107,6 +107,7 @@ public final class RiverGenerator {
 		double quality = draft ? Math.max(0.05, p.previewQuality * 0.5) : 1.0;
 		HydraulicErosion.run(g, p, quality, cancel);
 		ThermalErosion.run(g, p, draft ? 2 : 5, cancel);
+		DeltaSmoother.confine(g);
 		cancel.check();
 		Finisher.seal(g, store);
 		collect(g, store, res);
@@ -139,6 +140,9 @@ public final class RiverGenerator {
 				wOut = (ow != ColumnStore.INVALID && ow > g1) ? ow : ColumnStore.INVALID;
 			}
 			byte mat = g.mat[t][k];
+			// leave trees and plants alone where the ground would only move by one block and no water is involved
+			boolean special = (f & (Grid.WET | Grid.BAR | Grid.BANK | Grid.SILL | Grid.SEAL | Grid.LAKE)) != 0;
+			if (!special && Math.abs(g1 - g0) <= 1 && top0 > g0) return;
 			boolean surfaceChange = mat != Mat.KEEP && (f & (Grid.WET | Grid.BAR | Grid.BANK | Grid.SILL | Grid.SEAL)) != 0;
 			boolean waterChange = wet ? wOut != ow : (ow != ColumnStore.INVALID && wOut != ow);
 			if (g1 != g0 || waterChange || surfaceChange) {

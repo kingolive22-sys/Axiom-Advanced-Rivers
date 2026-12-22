@@ -24,7 +24,8 @@ public final class SegmentIndex {
 
 	public static double influenceRadius(double hw, double fpw, double vd, RiverParams p) {
 		double bankRun = 3.5 / Math.max(0.2, p.bankSlope);
-		return hw + bankRun + fpw * 1.8 + vd * p.wallRatio * 1.35 + 6;
+		double full = hw + bankRun + fpw * 1.8 + vd * p.wallRatio * 1.35 + 6;
+		return Math.min(full, hw + p.reach); // never touch terrain farther than 'reach' blocks from the bank
 	}
 
 	public static SegmentIndex build(List<Reach> reaches, RiverParams p) {
