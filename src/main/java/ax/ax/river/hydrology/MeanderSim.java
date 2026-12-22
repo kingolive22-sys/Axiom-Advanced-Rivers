@@ -15,9 +15,8 @@ import java.util.List;
 /**
  * Kinematic meander model.
  *
- * 1. The guide path gets a band-limited, irregular lateral perturbation (several wavelengths, a
- *    low-frequency envelope that leaves some reaches nearly straight, damped on steep ground and
- *    where it would climb valley walls).
+ * 1. The guide path is bent into a sine-generated meander curve sized by channel width, with drifting
+ *    wavelength and swing, damped on steep ground and where it would climb valley walls.
  * 2. A bank-migration simulation then grows the bends: every point moves toward its outer bank at a
  *    rate that mixes local curvature with an upstream-weighted curvature history (Howard-Knutson
  *    style), so bends skew downstream and become asymmetric.
@@ -70,8 +69,12 @@ public final class MeanderSim {
 		int n = l.n;
 		double W = p.avgWidth;
 		double[] s = l.arc();
-		double lambda = W * (9 + 4 * noise.n1(0.37));
-		double amp = p.meandering * W * (1.5 + 2.6 * p.curvature);
+		// Real meanders repeat every ~11 channel widths; more curvature packs them a little tighter.
+		double lambda = W * (13 - 4 * p.curvature);
+		// swing angle of a sine-generated curve; aimed high because damping and control points flatten some of it
+		double sinuosity = 1 + 0.8 * Math.min(1.6, p.meandering);
+		double omega = 2.2 * Math.sqrt((sinuosity - 1) / sinuosity);
+		double phase = 2 * Math.PI * noise.n1(5.3);
 		double[] h = new double[n];
 		for (int i = 0; i < n; i++) h[i] = dem.ground(l.x[i], l.z[i]);
 		int k = Math.max(2, (int) (4 * W / Math.max(1e-6, s[n - 1] / (n - 1))));
@@ -81,30 +84,51 @@ public final class MeanderSim {
 			int a = Math.max(0, i - k), b = Math.min(n - 1, i + k);
 			double grad = Math.abs(h[b] - h[a]) / Math.max(1e-6, s[b] - s[a]);
 			double slopeF = Mth2.clamp(1 - grad * 8, 0.25, 1);
-			double env = 0.15 + 0.85 * Mth2.smoothstep(-0.35, 0.3, noise.n1(s[i] / (lambda * 5) + 3.1));
-			double shape = noise.n1(s[i] / lambda + 7.7) + 0.4 * noise.n1(s[i] / (lambda * 0.5) + 13.2);
-			double off = amp * env * slopeF * shape * anchorWeight(l.x[i], l.z[i], cx, cz, anchorR);
+			double env = 0.6 + 0.4 * Mth2.smoothstep(-0.35, 0.3, noise.n1(s[i] / (lambda * 3) + 3.1));
+			// no two bends alike: wavelength and swing drift slowly along the river
+			if (i > 0) phase += 2 * Math.PI * (s[i] - s[i - 1]) / (lambda * (1 + 0.55 * noise.n1(s[i] / lambda + 13.2)));
+			double[] b2 = bend(phase, omega * (1 + 0.45 * noise.n1(s[i] / lambda + 7.7)));
+			double weight = lambda * env * slopeF * anchorWeight(l.x[i], l.z[i], cx, cz, anchorR);
+			double along = b2[0] * weight, off = b2[1] * weight;
 			// do not climb valley walls
 			double px = l.x[i] + nx[i] * off, pz = l.z[i] + nz[i] * off;
 			double rise = dem.ground(px, pz) - h[i] - 1.5;
 			if (rise > 0) off /= 1 + (0.25 + 0.6 * p.elevationSensitivity) * rise;
-			ox[i] = l.x[i] + nx[i] * off;
-			oz[i] = l.z[i] + nz[i] * off;
+			ox[i] = l.x[i] + nx[i] * off + l.tx(i) * along;
+			oz[i] = l.z[i] + nz[i] * off + l.tz(i) * along;
 		}
-		return limitBends(new Line(ox, oz).smooth(2, 0.5).resample(spacing(p)), p);
+		Line out = new Line(ox, oz).smooth(2, 0.5).resample(spacing(p));
+		for (int i = 0; i < 4; i++) out = relaxTightBends(out, p.avgWidth).resample(spacing(p));
+		return out;
 	}
 
-	/** Relaxes the line until no bend is tighter than ~1.8 channel widths, so the path can never fold over itself. */
-	private static Line limitBends(Line l, RiverParams p) {
-		double W = p.avgWidth, ds = spacing(p);
-		for (int tries = 0; tries < 14; tries++) {
-			double[] k = l.curvature();
-			double worst = 0;
-			for (double v : k) worst = Math.max(worst, Math.abs(v));
-			if (worst * W <= 0.55) break;
-			l = l.smooth(3, 0.5).resample(ds);
+	/**
+	 * Sine-generated curve (Langbein-Leopold) with Kinoshita's third harmonic, which leans bends upstream as
+	 * real ones do. Returns {along, across} offsets from a straight course, as fractions of one wavelength.
+	 */
+	private static double[] bend(double phase, double omega) {
+		int steps = 64;
+		double t = phase / (2 * Math.PI);
+		t -= Math.floor(t);
+		double sumX = 0, sumZ = 0, x = 0, z = 0, half = 0;
+		double[] cos = new double[steps], sin = new double[steps];
+		for (int i = 0; i < steps; i++) {
+			double f = 2 * Math.PI * (i + 0.5) / steps;
+			double a = omega * Math.sin(f) + omega * omega * omega * (Math.cos(3 * f) / 32 - Math.sin(3 * f) / 192);
+			cos[i] = Math.cos(a);
+			sin[i] = Math.sin(a);
+			sumX += cos[i];
+			sumZ += sin[i];
 		}
-		return l;
+		for (int i = 0; i < steps; i++) {
+			double part = Mth2.clamp(t * steps - i, 0, 1);
+			x += part * (cos[i] - sumX / steps);
+			z += part * (sin[i] - sumZ / steps);
+			if (i < steps / 2) half += sin[i] - sumZ / steps;
+		}
+		// divide by the chord (sumX) so one repeat of the pattern spans one wavelength
+		double k = 1 / Math.max(0.25 * steps, sumX);
+		return new double[] { x * k, (z - half / 2) * k };
 	}
 
 	private static Line migrate(Line l, double[] cx, double[] cz, RiverParams p, CoarseDem dem, double anchorR,
@@ -116,7 +140,7 @@ public final class MeanderSim {
 		for (int c = 0; c + 1 < cx.length; c++) chord += Math.hypot(cx[c + 1] - cx[c], cz[c + 1] - cz[c]);
 		if (cx.length == 1) chord = Math.hypot(l.x[l.n - 1] - l.x[0], l.z[l.n - 1] - l.z[0]);
 		// a river stops growing bends once it reaches the sinuosity that the Meandering setting asks for
-		double targetSinuosity = 1 + 0.62 * Math.min(1.6, p.meandering);
+		double targetSinuosity = 1 + 0.65 * Math.min(1.6, p.meandering);
 		double lc = 6 * W;
 		for (int it = 0; it < iters; it++) {
 			cancel.check();

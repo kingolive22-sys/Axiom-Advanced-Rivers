@@ -68,9 +68,9 @@ Threading: world *reads* and `BlockRegion` building happen on the main thread in
 runs on Axiom's shared pool, is polled (never awaited) and is cancelled cooperatively. Nothing writes to the
 world except Axiom's own `pushBlockRegionChange`.
 
-Water guarantees: every water cell's four neighbours are water at the same level or solid up to that level
-(no spreading, no holes). Water levels never rise downstream; where they step down, a gravel riffle holds
-the upper pool back. Existing lakes/oceans are joined, never built through.
+Water guarantees: every water cell's four neighbours are water, or solid up to that level (no spilling onto
+land, no holes). Water levels never rise downstream; where they step down the pools touch directly, so the
+water cascades over the step. Existing lakes/oceans are joined, never built through.
 
 ## Development
 `./devtools/run.sh forest FOREST_RIVER` compiles the engine with a plain JDK 25 and renders a river on a

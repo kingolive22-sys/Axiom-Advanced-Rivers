@@ -6,17 +6,25 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 
 /**
- * Final guarantees: lake flooding, terraced water steps with solid sills, and leak-free banks.
+ * Final guarantees: lake flooding, open water steps, and leak-free banks.
  *
- * Minecraft source blocks spread sideways into any air next to them, so for every water cell each
- * 4-neighbour must be water at the same level, or solid at the water level or higher. Where the water
- * level steps down along the river, the last cell of the upper pool becomes a gravel riffle (sill) so
- * no water can pour over the step.
+ * Minecraft source blocks spread sideways into any air next to them, so next to every water cell each
+ * 4-neighbour must be water, or solid at the water level or higher. Where the level steps down along the
+ * river the two pools touch directly, and the upper one spills into the lower as a small cascade.
  */
 public final class Finisher {
 	private Finisher() {}
 
 	private static final int[] DX = { 1, -1, 0, 0 }, DZ = { 0, 0, 1, -1 };
+
+	private static int sourcesAt(Grid g, int x, int z, int level) {
+		int c = 0;
+		for (int d = 0; d < 4; d++) {
+			int nx = x + DX[d], nz = z + DZ[d];
+			if (g.has(nx, nz) && g.wet(nx, nz) && g.w(nx, nz) == level) c++;
+		}
+		return c;
+	}
 
 	public static void floodLakes(Grid g, ColumnStore store) {
 		ArrayDeque<int[]> q = new ArrayDeque<>();
@@ -43,18 +51,15 @@ public final class Finisher {
 	}
 
 	/**
-	 * Enforces the leak-free invariant until it holds everywhere: for every water cell and each of its four
-	 * neighbours, the neighbour must be (a) water at the same level, or (b) solid up to the water level.
+	 * Enforces the leak-free invariant: for every water cell and each of its four neighbours, the neighbour
+	 * must be water, or solid up to the water level.
 	 *
 	 *  - dry neighbour lower than the water      -> raise it to the water level (bank)
-	 *  - our water next to lower water of ours   -> the upper cell becomes a gravel sill (riffle)
+	 *  - lower cell between two higher sources   -> raise its water (see above)
 	 *  - our water next to an existing lake      -> adopt the lake's level so the two bodies join
-	 *
-	 * Every rule only ever raises ground, lowers a water level, or turns water into land, so the loop
-	 * terminates; it is capped anyway.
 	 */
 	public static void seal(Grid g, ColumnStore store) {
-		for (int iter = 0; iter < 8; iter++) {
+		for (int iter = 0; iter < 64; iter++) {
 			ArrayList<int[]> wet = new ArrayList<>();
 			forEach(g, (x, z, t, k) -> {
 				if ((g.flag[t][k] & Grid.WET) != 0) wet.add(new int[] { x, z });
@@ -62,19 +67,24 @@ public final class Finisher {
 			int changes = 0;
 			for (int[] c : wet) {
 				int x = c[0], z = c[1];
-				if (!g.wet(x, z)) continue; // already turned into a sill this pass
 				for (int d = 0; d < 4; d++) {
 					int nx = x + DX[d], nz = z + DZ[d];
 					if (!g.has(nx, nz)) continue;
 					int w = g.w(x, z);
 					if (g.wet(nx, nz)) {
-						if (g.w(nx, nz) < w) {
-							g.setFlag(x, z, (g.flag(x, z) & ~(Grid.WET | Grid.LAKE)) | Grid.SILL);
-							g.setW(x, z, Grid.NO_W);
-							g.setH(x, z, w);
-							g.setMat(x, z, Mat.GRAVEL);
+						// Drops stay open so water spills over them. But a lower cell touching two sources one block
+						// higher turns into a source in game (and overflows), so raise it now; its banks get sealed too.
+						if (g.w(nx, nz) == w - 1 && sourcesAt(g, nx, nz, w) >= 2) {
+							// Water tied to an existing lake or ocean cannot rise, so the upper cell steps down instead.
+							// Tied cells only ever go down and the rest only up, so this cannot cycle.
+							if ((g.flag(nx, nz) & Grid.LAKE) != 0 || store.water(nx, nz) != ColumnStore.INVALID) {
+								g.setW(x, z, (short) (w - 1));
+								g.setH(x, z, Math.min(g.h(x, z), w - 2f));
+								g.orFlag(x, z, Grid.LAKE);
+							} else {
+								g.setW(nx, nz, (short) w);
+							}
 							changes++;
-							break;
 						}
 						continue;
 					}
@@ -83,6 +93,7 @@ public final class Finisher {
 						if (ow != w) {
 							g.setW(x, z, (short) ow);
 							g.setH(x, z, Math.min(g.h(x, z), ow - 1f));
+							g.orFlag(x, z, Grid.LAKE);
 							changes++;
 						}
 						continue;
