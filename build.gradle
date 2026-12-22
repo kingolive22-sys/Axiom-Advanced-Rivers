@@ -33,10 +33,14 @@ dependencies {
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
-	// Axiom's client API (MIT, see AxiomClientAPI/ for the exact sources this mod was written against).
-	// Axiom itself provides these classes (and Dear ImGui, package imgui.moulberry92) at runtime, so they
-	// are compile-only and are NOT bundled into this mod's jar. Only the client source set uses them.
-	clientCompileOnly "com.github.moulberry:AxiomClientAPI:${project.axiom_api_version}"
+	// Axiom's client API (MIT). Axiom itself provides these classes (and Dear ImGui, package
+	// imgui.moulberry92) at runtime, so they are compile-only and NOT bundled into this mod's jar.
+	// The ImGui native libraries are excluded: they are not resolvable here and only matter at runtime.
+	clientCompileOnly("com.github.moulberry:AxiomClientAPI:${project.axiom_api_version}") {
+		exclude group: 'com.github.moulberry', module: 'imgui-java-natives-linux'
+		exclude group: 'com.github.moulberry', module: 'imgui-java-natives-windows'
+		exclude group: 'com.github.moulberry', module: 'imgui-java-natives-macos'
+	}
 }
 
 processResources {
