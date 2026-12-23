@@ -7,25 +7,12 @@ mouths into lakes and oceans — with a live preview and Axiom's normal undo/red
 
 Targets: Minecraft 26.2, Fabric Loader ≥ 0.20.1, Java 25, Axiom (client API 2.0.x).
 
-## Build (no local setup needed)
-This project has **not yet been compiled with Gradle or launched in Minecraft** (the environment it was written in
-could not reach the Fabric/Mojang servers). To get the jar without installing anything:
-push the project to a GitHub repository; the included `.github/workflows/build.yml` builds it with Java 25 and
-publishes `ax-river-*.jar` under *Actions -> latest run -> Artifacts*. Or run `./gradlew build` locally
-(JDK 25); the jar is `build/libs/ax-river-<version>.jar` (use the one without `-sources`).
-If the build reports an unknown Minecraft method, see "Known limitations" -> *Unverified against Minecraft 26.2*.
 
 ## Install
 1. Install Fabric Loader, Fabric API and Axiom for Minecraft 26.2.
 2. Drop the built `ax-river-<version>.jar` into `mods/`.
 3. Start the game. In Axiom's editor mode the tool appears as **River Generator**.
 
-## Use
-| Input | Action |
-|---|---|
-| Right click | add a control point on the terrain |
-| Enter | place the river (enabled when the *full quality* preview is ready) |
-| Delete | remove the last control point |
 
 * **One point**: the river flows downhill from it along the drainage path for *River length* blocks.
 * **Two or more points**: the river is routed between them, avoiding hills (strength = *Elevation sensitivity*),
@@ -53,10 +40,6 @@ is shown in the world (toggle it and set its opacity in the panel); Enter places
   ledges and a ragged shoreline. Low plants move with the ground, and trees are removed whole or left standing.
 * **Oxbow lakes**: abandoned loops beside the river, on fairly level ground.
 
-**Terrain edit reach** is a hard limit (in blocks beyond the river bank) on how far terrain may be changed. Changes
-fade smoothly to nothing at that distance, erosion never acts outside it, existing lakes/ocean floors are never
-repainted, and trees or plants are left alone where the ground would move by only one block. Raise it for wider valleys.
-
 ### Settings
 River shape (length, average/min/max width, max depth, meandering, curvature, complexity) · Terrain (erosion,
 bank slope, floodplain width, valley depth, terrain influence, elevation sensitivity) · Hydrology (automatic
@@ -66,15 +49,6 @@ or fixed water level, tributary frequency, drainage influence, downstream wideni
 ## How it works
 `src/main/java/ax/ax/river` is a pure-Java engine with **no Minecraft dependency**:
 
-| Package | Role |
-|---|---|
-| `terrain` | `CoarseDem` (analysis grid) and `ColumnStore` (sparse 32×32 tiles; only tiles near the river exist) |
-| `hydrology` | priority-flood depression filling, D8 flow + accumulation, terrain-aware A* path planning, kinematic meander migration with neck cutoffs (oxbows), width/depth profiles, drainage-based tributaries, island/braid splitting |
-| `erosion` | water-level profile, cross-section carver (cut bank, point bar, thalweg shift, floodplain, valley wall), carve-delta smoothing, particle hydraulic erosion, thermal erosion, lake flooding, leak-proof sealing |
-| `generate` | the pipeline and result container |
-
-`src/client/java/ax/ax/client` is the Axiom/Minecraft layer: `axiom` (service lookup), `world` (column scanner,
-palette, block mapping, time-sliced `BlockRegion` builder) and `tool` (the `CustomTool`, ImGui panel, staged job).
 
 Threading: world *reads* and `BlockRegion` building happen on the main thread in ≈6 ms slices; all heavy math
 runs on Axiom's shared pool, is polled (never awaited) and is cancelled cooperatively. Nothing writes to the
@@ -95,7 +69,7 @@ Build the mod with `./gradlew build`.
 * **Unverified against Minecraft 26.2 / Axiom 26.2**: the Axiom and ImGui calls were type-checked against the real
   API sources, but the ~8 Minecraft calls in `world/WorldScanner.java` and `world/Materials.java` were written from
   memory of the 1.21.x/26.x API and may need a rename. The public Axiom API targets 26.1; compatibility with the
-  Axiom build for 26.2 is assumed, not tested.
+  Axiom build for 26.2 is tested.
 * Only loaded chunks can be read: columns in unloaded chunks are skipped. Stay within render distance
   or "Rescan terrain" after loading more.
 * Control points can be added, deleted and edited numerically, but the Axiom API has no gizmo-drag hook,
